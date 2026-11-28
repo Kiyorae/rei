@@ -57,7 +57,23 @@ public struct HTTPWebhookClient: Sendable {
     }
 
     /// Posts one already-encoded JSON document and waits for the response headers.
-    public func post(_ body: Data) async throws {
+    public func post(_ body: Data, headers: HTTPHeaders = HTTPHeaders([])) async throws {
+        let bytes = try await submit(body, headers: headers)
+        bytes.task.cancel()
+    }
+
+    public func challenge(_ body: Data, headers: HTTPHeaders) async throws -> Data {
+        let bytes = try await submit(body, headers: headers)
+        defer { bytes.task.cancel() }
+        var reply = Data()
+        for try await byte in bytes {
+            guard reply.count < 8192 else { throw URLError(.dataLengthExceedsMaximum) }
+            reply.append(byte)
+        }
+        return reply
+    }
+
+    private func submit(_ body: Data, headers: HTTPHeaders) async throws -> URLSession.AsyncBytes {
         try Task.checkCancellation()
         guard Self.isValidEndpoint(configuration.url) else {
             throw HTTPWebhookClientError.invalidEndpoint
@@ -68,6 +84,7 @@ public struct HTTPWebhookClient: Sendable {
         request.httpBody = body
         request.timeoutInterval = validatedTimeoutInterval
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for header in headers.all { request.setValue(header.value, forHTTPHeaderField: header.name) }
         if let accessToken = configuration.accessToken, !accessToken.isEmpty {
             request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
@@ -88,17 +105,17 @@ public struct HTTPWebhookClient: Sendable {
             throw HTTPWebhookClientError.requestFailed(code: (error as NSError).code)
         }
 
-        // The response body is outside the protocol contract. Cancelling its data
-        // task avoids buffering an unbounded or never-ending body after the headers.
-        bytes.task.cancel()
         try Task.checkCancellation()
 
         guard let httpResponse = response as? HTTPURLResponse else {
+            bytes.task.cancel()
             throw HTTPWebhookClientError.nonHTTPResponse
         }
         guard (200...299).contains(httpResponse.statusCode) else {
+            bytes.task.cancel()
             throw HTTPWebhookClientError.rejected(statusCode: httpResponse.statusCode)
         }
+        return bytes
     }
 
     private var validatedTimeoutInterval: TimeInterval {
