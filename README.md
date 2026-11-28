@@ -132,8 +132,7 @@ operations, protocol-specific behavior, persistence guarantees, and test coverag
   protocol payloads.
 - `ReiUI` provides the AppKit interface, including a dedicated application log
   console. Raw protocol traffic remains available in a separate inspector.
-- `App/ReiApplication.swift` 启动原生应用，并将生命周期、窗口和菜单管理交给
-  `ReiUI` 中的 `ReiApplicationDelegate`；其余实现保留在 SwiftPM 模块中。
+- `App/ReiApplication.swift` starts the native application. `ReiApplicationDelegate` in `ReiUI` manages its lifecycle, windows, and menus.
 
 The key invariant lives in `PlatformService`: every state change passes through it, whether it was
 triggered by a person pressing Send in the app or by a framework calling `send_group_message`.
@@ -315,19 +314,18 @@ tool. The first media build requires network access to download upstream sources
 installation is required. See [bundled media tools](RELEASING.md#bundled-media-tools) and the
 [SILK notice](Sources/CSilk/NOTICE.md) for source, build, and licensing details.
 
-## 原生聊天与 Markdown
+## Native Chat and Markdown
 
-聊天列表使用 AppKit `NSTableView` 管理消息复用、滚动与入场动画，三栏工作区使用
-`NSSplitViewController`。消息正文通过 AppKit MarkdownView 显示标题、列表、引用、
-强调、链接、代码高亮、表格和数学公式；存储、协议发送和 Copy Text 保留原始 Markdown。
-网页和邮件链接可点击打开。聊天仍使用 Rei 自己的图片、音视频和文件附件。
+An AppKit table reuses message rows and preserves the reading position. The split-view workspace
+keeps conversations, the transcript, and details independently resizable. Messages support headings,
+lists, quotes, links, highlighted code, tables, and math. Copy Text and the protocol APIs preserve
+the original Markdown. Images, audio, video, and files use Rei's native attachment views.
 
-新消息、发送反馈、回应计数、附件与提及以及检查器切换包含动效，并遵循 macOS
-“减少动态效果”设置。首次加载历史不播放入场动画，浏览历史时新消息不抢走阅读位置。
+New messages, sends, reactions, and panel transitions respect Reduce Motion. Historical messages
+appear in place. Jump to Latest returns to live messages when you finish reading older ones.
 
-MarkdownView 与相关 Swift 包由 `Package.resolved` 固定版本；许可证位于
-[`Resources/Licenses`](Sources/ReiUI/Resources/Licenses)，也可从 About 页面查看。
-设计与验收边界见 [UI 改造说明](docs/ui-modernization.md)。
+SwiftPM and Xcode record the exact dependency revisions in their lockfiles. The About window
+includes the bundled licenses. See the [native workspace guide](docs/ui-modernization.md).
 
 ## License
 
