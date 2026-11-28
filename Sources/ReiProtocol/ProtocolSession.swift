@@ -155,7 +155,7 @@ public actor ProtocolSession {
 
     private var webSocketServer: WebSocketServer?
     private var webSocketClient: WebSocketClient?
-    private var milkyServer: HTTPServer?
+    private var serviceServer: HTTPServer?
     private var resourceServer: HTTPServer?
     private var webhookClients: [HTTPWebhookClient] = []
 
@@ -310,6 +310,28 @@ public actor ProtocolSession {
                 try startWebSocketClient(generation: generation)
             case .milkyService:
                 try await startMilkyServer(generation: generation)
+            case .botAPI:
+                guard let endpoint = implementation as? any BotAPIEndpoint else {
+                    throw ProtocolSessionError.unsupportedTransport(
+                        protocolIdentifier: type(of: implementation).identifier, transport: .botAPI)
+                }
+                try endpoint.validateConfiguration()
+                try await startHTTPService(generation: generation, upgrade: endpoint.upgrade) { [weak self] request in
+                    guard let self, await transportGeneration == generation else { return .empty(status: 503) }
+                    if request.path.hasPrefix("/assets/") { return await handleResource(request) }
+                    let response = await endpoint.response(to: request)
+                    var route = request.path.split(separator: "/").map(String.init)
+                    if route.count >= 5, route.starts(with: ["api", "v10"]),
+                        ["interactions", "webhooks"].contains(route[2])
+                    {
+                        route[4] = "[redacted]"
+                    }
+                    await log(
+                        TrafficEntry(
+                            direction: .inboundCall, summary: "\(request.method) /\(route.joined(separator: "/"))",
+                            payload: ["status": .number(Double(response.status))]))
+                    return response
+                }
             }
 
             guard generation == transportGeneration else {
@@ -369,8 +391,8 @@ public actor ProtocolSession {
         webSocketServer = nil
         webSocketClient?.stop()
         webSocketClient = nil
-        milkyServer?.stop()
-        milkyServer = nil
+        serviceServer?.stop()
+        serviceServer = nil
         resourceServer?.stop()
         resourceServer = nil
         webhookClients.removeAll()
@@ -571,29 +593,31 @@ public actor ProtocolSession {
         let upgradeHandler: HTTPServer.WebSocketUpgradeHandler = { request in
             Self.milkyEventUpgrade(request: request, token: token)
         }
+        webhookClients = webhooks
+        try await startHTTPService(generation: generation, upgrade: upgradeHandler) { [weak self] request in
+            guard let self else { return .empty(status: 503) }
+            return await handle(request: request)
+        }
+    }
+
+    private func startHTTPService(
+        generation: UInt64, upgrade: @escaping HTTPServer.WebSocketUpgradeHandler, handler: @escaping HTTPServer.Handler
+    ) async throws {
         let api = HTTPServer(
-            host: settings.host,
-            port: settings.port,
-            webSocketUpgradeHandler: upgradeHandler,
-            handler: { [weak self] request in
-                guard let self else { return .empty(status: 503) }
-                return await handle(request: request)
-            }
-        )
-        milkyServer = api
+            host: settings.host, port: settings.port, webSocketUpgradeHandler: upgrade, handler: handler)
+        serviceServer = api
         do {
             try await api.start()
         } catch {
-            if milkyServer === api { milkyServer = nil }
+            if serviceServer === api { serviceServer = nil }
             throw error
         }
-        guard generation == transportGeneration, milkyServer === api else {
+        guard generation == transportGeneration, serviceServer === api else {
             api.stop()
             throw TransportError.cancelled
         }
         await implementation.configureResourceEndpoint(host: settings.host, port: api.listeningPort ?? settings.port)
         guard generation == transportGeneration else { throw TransportError.cancelled }
-        webhookClients = webhooks
         setState(.ready(port: api.listeningPort ?? settings.port))
         // The event socket is push-only; its ping does not describe API request
         // latency, so the session does not present it as service RTT.
@@ -606,8 +630,6 @@ public actor ProtocolSession {
                         connection.close()
                         return
                     }
-                    // Push-only: Milky sends nothing up this socket, so the connection is
-                    // registered for fan-out without a receive loop.
                     await self.adoptEventStream(connection, generation: generation)
                 }
             })
@@ -755,10 +777,18 @@ public actor ProtocolSession {
         }
         eventConnections[connection.id] = connection
 
+        let endpoint = implementation as? any BotAPIEndpoint
         connectionTasks[connection.id] = Task { [weak self] in
-            // Nothing is expected inbound; draining the stream is how the close is
-            // observed.
-            for await _ in connection.frames {}
+            do {
+                try await endpoint?.opened(connection)
+                for await frame in connection.frames {
+                    guard !Task.isCancelled else { break }
+                    try await endpoint?.received(frame, on: connection)
+                }
+            } catch {
+                connection.close()
+            }
+            await endpoint?.closed(connection.id)
             await self?.releaseEventConnection(connection.id, generation: generation)
         }
     }
@@ -771,9 +801,9 @@ public actor ProtocolSession {
         if generation == transportGeneration,
             connections.isEmpty,
             eventConnections.isEmpty,
-            milkyServer != nil
+            serviceServer != nil
         {
-            setMilkyIdleState()
+            setServiceReady()
         }
     }
 
@@ -796,10 +826,10 @@ public actor ProtocolSession {
         // lets `WebSocketClient` handle retrying.
         if generation == transportGeneration, connections.isEmpty, eventConnections.isEmpty {
             switch settings.transport {
-            case .webSocketServer, .milkyService:
-                if webSocketServer != nil || milkyServer != nil {
-                    if settings.transport == .milkyService {
-                        setMilkyIdleState()
+            case .webSocketServer, .milkyService, .botAPI:
+                if webSocketServer != nil || serviceServer != nil {
+                    if settings.transport != .webSocketServer {
+                        setServiceReady()
                     } else {
                         setState(.listening(port: settings.port))
                     }
@@ -812,8 +842,8 @@ public actor ProtocolSession {
         }
     }
 
-    private func setMilkyIdleState() {
-        setState(.ready(port: milkyServer?.listeningPort ?? settings.port))
+    private func setServiceReady() {
+        setState(.ready(port: serviceServer?.listeningPort ?? settings.port))
     }
 
     private func canPromote(_ connection: WebSocketConnection, generation: UInt64) -> Bool {
@@ -1027,22 +1057,40 @@ public actor ProtocolSession {
         let targets = Array(connections.values)
         let eventTargets = Array(eventConnections.values)
         let webhookTargets = webhookClients
+        let endpoint = implementation as? any BotAPIEndpoint
         for frame in frames {
             log(
                 TrafficEntry(
                     direction: .outboundEvent,
                     summary: Self.summary(of: frame),
-                    payload: frame.payload
+                    payload: endpoint?.inspectorPayload(for: frame) ?? frame.payload
                 )
             )
             for connection in targets {
                 await send(frame, to: connection, generation: generation, logging: false)
             }
             for connection in eventTargets {
-                await send(frame, to: connection, generation: generation, logging: false)
+                if let endpoint {
+                    do { try await endpoint.deliver(frame, to: connection) } catch { connection.close() }
+                } else {
+                    await send(frame, to: connection, generation: generation, logging: false)
+                }
             }
-            for webhookTarget in webhookTargets {
+            if let endpoint, generation == transportGeneration {
+                do { try await endpoint.deliverCallback(frame) } catch {
+                    if generation == transportGeneration { report(.outboundEventDeliveryFailed) }
+                }
+            }
+            if webhookTargets.count == 1, let webhookTarget = webhookTargets.first {
                 await send(frame, to: webhookTarget, generation: generation, logging: false)
+            } else if !webhookTargets.isEmpty {
+                await withTaskGroup(of: Void.self) { group in
+                    for webhookTarget in webhookTargets {
+                        group.addTask {
+                            _ = await self.send(frame, to: webhookTarget, generation: generation, logging: false)
+                        }
+                    }
+                }
             }
         }
     }

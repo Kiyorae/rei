@@ -70,6 +70,9 @@ final class AboutViewController: NSViewController {
                     documentationRow("OneBot V11", "https://11.onebot.dev/"),
                     documentationRow("OneBot V12", "https://12.onebot.dev/"),
                     documentationRow("Milky 1.3", "https://milky.ntqqrev.org/"),
+                    documentationRow("QQ Official", "https://bot.q.qq.com/wiki/"),
+                    documentationRow("Discord", "https://docs.discord.com/developers/intro"),
+                    documentationRow("Feishu", "https://open.feishu.cn/document/"),
                 ]))
         let components = ComponentAcknowledgement.bundled.map { component in
             let license = ActionButton("View License") { [weak self] in self?.showLicense(component) }

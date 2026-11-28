@@ -40,6 +40,8 @@ final class ActionButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override var acceptsFirstResponder: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+
     @objc private func invoke() { onAction?() }
 }
 
@@ -76,6 +78,8 @@ final class ChoiceButton: NSPopUpButton {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
     @objc private func changed() { onChange?(indexOfSelectedItem) }
 }

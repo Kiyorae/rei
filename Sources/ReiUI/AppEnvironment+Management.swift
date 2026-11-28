@@ -4,8 +4,8 @@ import ReiLogging
 import ReiProtocol
 
 extension AppEnvironment {
-    var supportsGroupProfiles: Bool { effectiveProtocol != .oneBotV12 }
-    var supportsRequestEvents: Bool { effectiveProtocol != .oneBotV12 }
+    var supportsGroupProfiles: Bool { [.oneBotV11, .milky].contains(effectiveProtocol) }
+    var supportsRequestEvents: Bool { [.oneBotV11, .milky].contains(effectiveProtocol) }
 
     func canRenameGroup(in chat: Chat) -> Bool {
         guard supportsGroupProfiles, canInteract(in: chat), chat.scene == .group, let activeUserID else { return false }

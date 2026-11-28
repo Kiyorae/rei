@@ -88,6 +88,7 @@ struct ComponentAcknowledgement: Identifiable {
                 "Apache-2.0 with Swift exception", "LICENSE.txt"
             ),
             ("LRUCache", "Rendering cache", "nicklockwood/LRUCache", "MIT", "LICENSE.md"),
+            ("SwiftProtobuf", "Feishu gateway frames", "apple/swift-protobuf", "Apache-2.0", "LICENSE.txt"),
         ]
         return components.map { name, purpose, repository, license, filename in
             let homepage = URL(string: "https://github.com/" + repository)!

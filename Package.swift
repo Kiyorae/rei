@@ -9,7 +9,9 @@ let package = Package(
         .library(name: "ReiUI", targets: ["ReiUI"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/Innei/MarkdownView.git", revision: "757b6fcc4b3095e84f4c0613f4b98147f49dcd09")
+        .package(
+            url: "https://github.com/Innei/MarkdownView.git", revision: "757b6fcc4b3095e84f4c0613f4b98147f49dcd09"),
+        .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
     ],
     targets: [
         .target(name: "ReiLogging"),
@@ -27,12 +29,15 @@ let package = Package(
         // Peer protocol implementations.
         .target(name: "ReiOneBot", dependencies: ["ReiProtocol"]),
         .target(name: "ReiMilky", dependencies: ["ReiProtocol"]),
+        .target(
+            name: "ReiBotAPI",
+            dependencies: ["ReiProtocol", .product(name: "SwiftProtobuf", package: "swift-protobuf")]),
 
         // AppKit user interface.
         .target(
             name: "ReiUI",
             dependencies: [
-                "ReiCore", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiLogging",
+                "ReiCore", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI", "ReiLogging",
                 .product(name: "MarkdownView", package: "MarkdownView"),
             ],
             resources: [.copy("Resources/Showcase"), .copy("Resources/Licenses")]
@@ -41,7 +46,7 @@ let package = Package(
         .testTarget(
             name: "ReiTests",
             dependencies: [
-                "ReiCore", "ReiTransport", "ReiProtocol", "ReiOneBot", "ReiMilky",
+                "ReiCore", "ReiTransport", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI",
                 "ReiLogging",
                 .target(name: "ReiUI"),
             ]

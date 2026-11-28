@@ -68,12 +68,14 @@ public enum AppLogProtocol: String, CaseIterable, Codable, Sendable {
     case oneBotV11
     case oneBotV12
     case milky
+    case discord, qqOfficial, feishu
 }
 
 public enum AppLogTransport: String, CaseIterable, Codable, Sendable {
     case webSocketServer
     case webSocketClient
     case milkyService
+    case botAPI
     /// Retained so persisted records from the earlier transport model remain decodable.
     case milkyWebSocket
     case milkyWebhook

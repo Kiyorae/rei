@@ -16,13 +16,16 @@ final class SettingsWindowController: NSWindowController {
         roles = PersonaPreferencesController(environment: environment)
         detail = SettingsDetailController(pages: [connection, roles, AboutViewController(environment: environment)])
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 680), styleMask: [.titled, .closable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.title = "Settings"
+        window.titleVisibility = .visible
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 780, height: 560)
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
+        window.toolbarStyle = .unified
         super.init(window: window)
         let split = NSSplitViewController()
         split.splitView.isVertical = true
@@ -33,14 +36,20 @@ final class SettingsWindowController: NSWindowController {
         navigation.maximumThickness = 320
         navigation.holdingPriority = NativeUI.paneHoldingPriority
         navigation.canCollapse = false
+        navigation.allowsFullHeightLayout = true
         split.addSplitViewItem(navigation)
         let detailItem = NSSplitViewItem(viewController: detail)
         detailItem.minimumThickness = 480
         split.addSplitViewItem(detailItem)
         window.contentViewController = split
-        sidebar.onSelectionChange = { [weak detail] page in detail?.select(page) }
-        detail.onCancel = { [weak self] in self?.close() }
+        sidebar.onSelectionChange = { [weak self] page in
+            self?.detail.select(page)
+            self?.rebuildKeyLoop(recalculate: false)
+        }
+        detail.onCancel = { [weak self] in self?.cancel() }
         detail.onSave = { [weak self] in self?.save() }
+        detail.onControlsChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
+        connection.onVisibilityChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
         select(tab)
         window.center()
     }
@@ -52,38 +61,62 @@ final class SettingsWindowController: NSWindowController {
         let page: SettingsPage = tab == .connection ? .connection : tab == .roles ? .personas : .about
         sidebar.select(page)
         detail.select(page)
+        rebuildKeyLoop()
+    }
+
+    private func rebuildKeyLoop(recalculate: Bool = true) {
+        guard let window else { return }
+        if recalculate { window.recalculateKeyViewLoop() }
+        let chain: [NSView] = [sidebar.keyView] + detail.keyViewControls
+        guard chain.count > 1 else { return }
+        for (index, view) in chain.enumerated() {
+            view.nextKeyView = chain[(index + 1) % chain.count]
+        }
+        if window.initialFirstResponder == nil {
+            window.initialFirstResponder = sidebar.keyView
+        }
     }
 
     private func save() {
         if detail.selectedPage == .about {
-            close()
+            cancel()
             return
         }
         guard !isSaving else { return }
         do {
             let settings = try connection.validatedSettings()
+            let protocolChoice = connection.protocolChoice
+            let activeUser = roles.activeUserID
+            let botUser = roles.botUserID
             isSaving = true
             detail.setSaving(true)
-            detail.statusMessage = "Saving…"
+            detail.showStatus("Saving…")
             Task {
                 defer {
                     isSaving = false
                     detail.setSaving(false)
                 }
                 environment.settings = settings
-                environment.selectedProtocol = connection.protocolChoice
-                if let user = roles.activeUserID, user != environment.activeUserID { environment.setActiveUser(user) }
+                environment.selectedProtocol = protocolChoice
+                if let user = activeUser, user != environment.activeUserID { environment.setActiveUser(user) }
                 var changed = true
-                if let user = roles.botUserID, user != environment.botUserID {
+                if let user = botUser, user != environment.botUserID {
                     changed = await environment.setBotUser(user)
                 }
-                if environment.saveSettings() && changed {
+                if changed && environment.saveSettings() {
                     close()
                 } else {
-                    detail.statusMessage = environment.lastError ?? "Unable to save settings"
+                    detail.showStatus(environment.lastError ?? "Unable to save settings", isError: true)
                 }
             }
-        } catch { detail.statusMessage = error.localizedDescription }
+        } catch {
+            detail.showStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    private func cancel() {
+        guard !isSaving else { return }
+        close()
     }
 }
 
@@ -119,20 +152,21 @@ private final class SettingsSidebarController: NSViewController, NSTableViewData
     var onSelectionChange: ((SettingsPage) -> Void)?
     private let table = NSTableView()
 
-    override func loadView() {
-        let material = NSVisualEffectView()
-        material.material = .sidebar
-        material.blendingMode = .behindWindow
-        material.state = .followsWindowActiveState
-        view = material
+    var keyView: NSView {
+        loadViewIfNeeded()
+        return table
+    }
 
-        let heading = SettingsForm.label("Settings", size: 17, weight: .semibold)
+    override func loadView() {
+        // The split item supplies the native sidebar material, matching the
+        // full-height workspace sidebar.
+        view = NSView()
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("settingsPage"))
         table.addTableColumn(column)
         table.headerView = nil
         table.style = .sourceList
-        table.rowHeight = 36
-        table.intercellSpacing = NSSize(width: 0, height: 4)
+        table.rowHeight = 32
+        table.intercellSpacing = NSSize(width: 0, height: 3)
         table.backgroundColor = .clear
         table.allowsEmptySelection = false
         table.allowsMultipleSelection = false
@@ -145,18 +179,14 @@ private final class SettingsSidebarController: NSViewController, NSTableViewData
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        for child in [heading, scroll] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(child)
-        }
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
-            heading.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            heading.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 20),
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 14),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -14),
         ])
         table.reloadData()
     }
@@ -177,8 +207,9 @@ private final class SettingsSidebarController: NSViewController, NSTableViewData
         let cell = NSTableCellView()
         let image = NSImageView()
         image.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
+        image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
         image.contentTintColor = .secondaryLabelColor
-        let title = SettingsForm.label(page.title)
+        let title = SettingsForm.label(page.title, size: 13)
         cell.imageView = image
         cell.textField = title
         for child in [image, title] {
@@ -188,9 +219,9 @@ private final class SettingsSidebarController: NSViewController, NSTableViewData
         NSLayoutConstraint.activate([
             image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
             image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 18),
-            image.heightAnchor.constraint(equalToConstant: 18),
-            title.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 10),
+            image.widthAnchor.constraint(equalToConstant: 16),
+            image.heightAnchor.constraint(equalToConstant: 16),
+            title.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 9),
             title.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
             title.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
@@ -206,19 +237,15 @@ private final class SettingsSidebarController: NSViewController, NSTableViewData
 private final class SettingsDetailController: NSViewController {
     var onCancel: (() -> Void)?
     var onSave: (() -> Void)?
+    var onControlsChange: (() -> Void)?
     private(set) var selectedPage: SettingsPage?
     private let pages: [NSViewController]
-    private let heading = SettingsForm.label("", size: 24, weight: .semibold)
-    private let summary = SettingsForm.label("", size: 12, secondary: true)
-    private let status = SettingsForm.label("", size: 12, secondary: true)
+    private let heading = SettingsForm.label("", size: 20, weight: .semibold)
+    private let summary = SettingsForm.supportingLabel("", size: 12)
+    private let status = SettingsForm.label("", size: 11)
     private let pageContainer = NSView()
     private let cancel = ActionButton("Cancel") {}
     private let save = ActionButton("Save") {}
-
-    var statusMessage: String {
-        get { status.stringValue }
-        set { status.stringValue = newValue }
-    }
 
     init(pages: [NSViewController]) {
         self.pages = pages
@@ -231,11 +258,22 @@ private final class SettingsDetailController: NSViewController {
     override func loadView() {
         view = NSView()
         cancel.keyEquivalent = "\u{1b}"
+        cancel.keyEquivalentModifierMask = []
         cancel.onAction = { [weak self] in self?.onCancel?() }
+        cancel.toolTip = "Discard changes"
+        cancel.setAccessibilityLabel("Cancel Settings")
         save.keyEquivalent = "\r"
+        save.keyEquivalentModifierMask = []
         save.onAction = { [weak self] in self?.onSave?() }
-        let header = NativeUI.column([heading, summary], spacing: 8)
-        let footer = NativeUI.row([status, NativeUI.spacer(), cancel, save])
+        save.toolTip = "Save settings"
+        save.setAccessibilityLabel("Save Settings")
+        summary.maximumNumberOfLines = 2
+        status.maximumNumberOfLines = 1
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let header = NativeUI.column([heading, summary], spacing: 5)
+        let footer = NativeUI.row([status, NativeUI.spacer(), cancel, save], spacing: 8)
         let separator = NSBox()
         separator.boxType = .separator
         for child in [header, pageContainer, separator, footer] {
@@ -243,19 +281,19 @@ private final class SettingsDetailController: NSViewController {
             view.addSubview(child)
         }
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
-            header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            pageContainer.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
+            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            pageContainer.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 14),
             pageContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pageContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            pageContainer.bottomAnchor.constraint(equalTo: separator.topAnchor),
-            separator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            separator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            footer.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 16),
-            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -20),
+            pageContainer.bottomAnchor.constraint(equalTo: separator.topAnchor, constant: -2),
+            separator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            separator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            footer.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 12),
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -18),
             heading.widthAnchor.constraint(equalTo: header.widthAnchor),
             summary.widthAnchor.constraint(equalTo: header.widthAnchor),
         ])
@@ -275,32 +313,92 @@ private final class SettingsDetailController: NSViewController {
         heading.stringValue = page.title
         summary.stringValue = page.summary
         save.title = page == .about ? "Done" : "Save"
+        save.setAccessibilityLabel(page == .about ? "Done" : "Save Settings")
         cancel.isHidden = page == .about
-        status.stringValue = ""
+        showStatus("")
+        view.needsLayout = true
+    }
+
+    func showStatus(_ message: String, isError: Bool = false) {
+        status.stringValue = isError && !message.isEmpty ? "Error: \(message)" : message
+        status.textColor = .labelColor
+        status.toolTip = isError ? message : nil
     }
 
     func setSaving(_ saving: Bool) {
         save.isEnabled = !saving
         cancel.isEnabled = !saving
+        view.needsLayout = true
+        onControlsChange?()
+    }
+
+    var keyViewControls: [NSView] {
+        loadViewIfNeeded()
+        return interactiveControls(in: view)
+    }
+
+    private func interactiveControls(in root: NSView) -> [NSView] {
+        var controls: [NSView] = []
+        func visit(_ view: NSView) {
+            if view.isHiddenOrHasHiddenAncestor || view.alphaValue <= 0 { return }
+            if let textView = view as? NSTextView {
+                if textView.isEditable, textView.isSelectable, textView.acceptsFirstResponder {
+                    controls.append(textView)
+                }
+                return
+            }
+            if let control = view as? NSControl {
+                if isInteractive(control) { controls.append(control) }
+                return
+            }
+            if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                visit(document)
+                return
+            }
+            if let stack = view as? NSStackView {
+                for child in stack.arrangedSubviews { visit(child) }
+                return
+            }
+            for child in view.subviews { visit(child) }
+        }
+        visit(root)
+        return controls
+    }
+
+    private func isInteractive(_ control: NSControl) -> Bool {
+        guard control.isEnabled else { return false }
+        if let text = control as? NSTextField { return text.isEditable && text.acceptsFirstResponder }
+        return control is NSSwitch || control is NSPopUpButton || control is NSButton
     }
 }
 
 @MainActor
 private enum SettingsForm {
-    static func label(
-        _ value: String, size: CGFloat = 13, weight: NSFont.Weight = .regular, secondary: Bool = false
-    ) -> NSTextField {
+    static let supportingTextColor = NSColor(name: "ReiSettingsSupportingText") { _ in
+        NSColor.labelColor.withAlphaComponent(
+            NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.9 : 0.66)
+    }
+
+    static func label(_ value: String, size: CGFloat = 13, weight: NSFont.Weight = .regular) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: value)
         label.font = .systemFont(ofSize: size, weight: weight)
-        label.textColor = secondary ? .secondaryLabelColor : .labelColor
+        label.textColor = .labelColor
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    static func supportingLabel(
+        _ value: String, size: CGFloat = 13, weight: NSFont.Weight = .regular
+    ) -> NSTextField {
+        let label = label(value, size: size, weight: weight)
+        label.textColor = supportingTextColor
         return label
     }
 
     static func row(_ title: String, _ control: NSControl, description: String? = nil) -> NSView {
         let name = label(title)
-        let caption = NativeUI.column([name], spacing: 4)
-        if let description { caption.addArrangedSubview(label(description, size: 12, secondary: true)) }
+        let caption = NativeUI.column([name], spacing: 3)
+        if let description { caption.addArrangedSubview(supportingLabel(description, size: 11)) }
         for child in caption.arrangedSubviews {
             child.widthAnchor.constraint(equalTo: caption.widthAnchor).isActive = true
         }
@@ -308,10 +406,11 @@ private enum SettingsForm {
         control.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         control.setAccessibilityLabel(title)
         let row = NativeUI.row([caption, control], spacing: 16)
+        row.edgeInsets = NSEdgeInsets(top: 5, left: 0, bottom: 5, right: 0)
         NSLayoutConstraint.activate([
             control.widthAnchor.constraint(lessThanOrEqualTo: row.widthAnchor, multiplier: 0.55),
-            control.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
-            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
+            control.widthAnchor.constraint(lessThanOrEqualToConstant: 240),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
         ])
         return row
     }
@@ -325,55 +424,74 @@ private enum SettingsForm {
         return row
     }
 
+    static func compactField(_ title: String, _ field: NSTextField, width: CGFloat? = nil) -> NSView {
+        let caption = label(title, size: 11)
+        let column = NativeUI.column([caption, field], spacing: 4)
+        for child in column.arrangedSubviews {
+            child.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+        }
+        if let width {
+            column.widthAnchor.constraint(equalToConstant: width).isActive = true
+            column.setContentHuggingPriority(.required, for: .horizontal)
+        } else {
+            column.setContentHuggingPriority(.init(1), for: .horizontal)
+        }
+        return column
+    }
+
     static func section(_ title: String, _ rows: [NSView]) -> NSView {
-        let content = NativeUI.column(rows, spacing: 16)
+        let heading = label(title, size: 11, weight: .semibold)
+        let content = NativeUI.column(rows, spacing: 6)
         for row in rows { row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
-        let box = NSBox()
-        box.boxType = .custom
-        box.titlePosition = .noTitle
-        box.borderColor = .separatorColor
-        box.borderWidth = 0.5
-        box.fillColor = .controlBackgroundColor
-        box.cornerRadius = 12
-        box.contentViewMargins = NSSize(width: 16, height: 16)
-        box.contentView = content
-        content.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 16),
-            content.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -16),
-            content.topAnchor.constraint(equalTo: box.topAnchor, constant: 16),
-            content.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -16),
-        ])
-        let section = NativeUI.column([label(title, weight: .semibold), box], spacing: 12)
-        box.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
+        let section = NativeUI.column([heading, content], spacing: 6)
+        heading.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
+        content.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
         return section
     }
 
+    static func group(_ rows: [NSView]) -> NSView {
+        let content = NativeUI.column(rows, spacing: 6)
+        for row in rows { row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
+        return content
+    }
+
     static func page(_ sections: [NSView]) -> NSScrollView {
-        let column = NativeUI.column(sections, spacing: 24)
-        column.edgeInsets = NSEdgeInsets(top: 0, left: 28, bottom: 24, right: 28)
+        let column = NativeUI.column(sections, spacing: 22)
+        column.edgeInsets = NSEdgeInsets(top: 2, left: 24, bottom: 24, right: 24)
         for section in sections {
-            section.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -56).isActive = true
+            section.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -48).isActive = true
         }
         return NativeUI.scroll(column)
     }
 }
 
 private final class ConnectionPreferencesController: NSViewController, NSTextFieldDelegate, NSTextViewDelegate {
+    var onVisibilityChange: (() -> Void)?
     private var settings: ConnectionSettings
     private var selectedProtocol: ProtocolChoice
     private let protocols = ChoiceButton(ProtocolChoice.allCases.map(\.shortDisplayName))
     private let transport = ChoiceButton([])
+    private let qqChats = ChoiceButton(["Groups and C2C", "Guild Channels and DMs"])
+    private var qqRow: NSView!
     private let host = NativeUI.field("Host")
     private let port = NativeUI.field("Port")
     private let path = NativeUI.field("Path")
     private let resourceHost = NativeUI.field("Resource Host")
     private let token = NSSecureTextField()
+    private let applicationID = NativeUI.field("Bot persona ID")
+    private let callback = NativeUI.field("http://127.0.0.1:8080/")
+    private let verification = NSSecureTextField()
+    private let encryption = NSSecureTextField()
+    private let authHint = SettingsForm.supportingLabel("", size: 11)
+    private var appRow: NSView!
+    private var callbackRow: NSView!
+    private var verificationRow: NSView!
+    private var encryptionRow: NSView!
     private let reconnect = NSSwitch()
     private let reconnectDelay = NativeUI.field("Reconnect Delay")
     private let echo = NSSwitch()
     private let webhooks = NSTextView.scrollableTextView()
-    private let endpoint = SettingsForm.label("", size: 12, secondary: true)
+    private let endpoint = SettingsForm.supportingLabel("", size: 11)
     private var pathRow: NSView!
     private var resourceRow: NSView!
     private var webhookRow: NSView!
@@ -396,6 +514,11 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
         path.stringValue = settings.path
         resourceHost.stringValue = settings.resourceHost
         token.stringValue = settings.accessToken
+        applicationID.stringValue = settings.applicationID
+        qqChats.selectItem(at: settings.qqGuildEvents ? 1 : 0)
+        callback.stringValue = settings.callbackURL
+        verification.stringValue = settings.verificationToken
+        encryption.stringValue = settings.encryptKey
         token.placeholderString = "Access Token"
         token.setAccessibilityLabel("Access Token")
         token.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -404,6 +527,14 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
         echo.state = settings.postSelfEvents ? .on : .off
         reconnect.controlSize = .small
         echo.controlSize = .small
+        endpoint.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        endpoint.isSelectable = true
+        endpoint.isEditable = false
+        endpoint.isBezeled = false
+        endpoint.drawsBackground = false
+        endpoint.maximumNumberOfLines = 0
+        endpoint.lineBreakMode = .byWordWrapping
+        endpoint.setAccessibilityLabel("Connection Endpoint")
         let text = webhooks.documentView as! NSTextView
         text.isRichText = false
         text.string = settings.milkyWebhookURLs.joined(separator: "\n")
@@ -424,44 +555,55 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
             settings.transport = selectedProtocol.supportedTransports[index]
             updateTransport()
         }
-        for field in [host, port, path, resourceHost, reconnectDelay] { field.delegate = self }
+        for field in [host, port, path, resourceHost, reconnectDelay, applicationID, callback, verification, token] {
+            field.delegate = self
+        }
+        appRow = SettingsForm.fieldRow("Application ID", applicationID)
+        qqRow = SettingsForm.row(
+            "Conversation Events", qqChats,
+            description: "Choose which QQ event family represents activity in the workspace.")
+        callbackRow = SettingsForm.fieldRow("Event Callback URL", callback)
+        verificationRow = SettingsForm.fieldRow("Verification Token", verification)
+        encryptionRow = SettingsForm.fieldRow("Encrypt Key", encryption)
         pathRow = SettingsForm.fieldRow("Path", path)
         resourceRow = SettingsForm.section("Resources", [SettingsForm.fieldRow("Resource Host", resourceHost)])
         webhookRow = SettingsForm.section(
             "Event WebHooks",
-            [SettingsForm.label("Deliver events to these URLs, one per line.", size: 12, secondary: true), webhooks])
+            [SettingsForm.supportingLabel("Deliver events to these URLs, one per line.", size: 11), webhooks])
         reconnectRow = NativeUI.column(
             [
                 SettingsForm.row(
                     "Reconnect Automatically", reconnect, description: "Reconnect if the connection is interrupted."),
                 SettingsForm.fieldRow("Delay (seconds)", reconnectDelay, width: 80),
-            ], spacing: 16)
+            ], spacing: 6)
         for child in reconnectRow.arrangedSubviews {
             child.widthAnchor.constraint(equalTo: reconnectRow.widthAnchor).isActive = true
         }
+        let hostPort = NativeUI.row(
+            [
+                SettingsForm.compactField("Host", host),
+                SettingsForm.compactField("Port", port, width: 84),
+            ], spacing: 12)
+        let endpointBlock = NativeUI.column(
+            [SettingsForm.label("Endpoint", size: 11), endpoint], spacing: 4)
+        for child in endpointBlock.arrangedSubviews {
+            child.widthAnchor.constraint(equalTo: endpointBlock.widthAnchor).isActive = true
+        }
         view = SettingsForm.page([
-            SettingsForm.section(
-                "Protocol",
-                [
-                    SettingsForm.row(
-                        "Protocol Standard", protocols, description: "The protocol used by your bot framework."),
-                    SettingsForm.row(
-                        "Connection Mode", transport, description: "How Rei connects to your bot framework."),
-                ]),
+            SettingsForm.group([
+                SettingsForm.row("Protocol", protocols),
+                SettingsForm.row("Connection Mode", transport),
+                qqRow,
+            ]),
             SettingsForm.section(
                 "Address",
-                [
-                    SettingsForm.fieldRow("Host", host), SettingsForm.fieldRow("Port", port, width: 80), pathRow,
-                    endpoint,
-                ]),
+                [hostPort, pathRow, endpointBlock]),
             resourceRow, webhookRow,
             SettingsForm.section(
                 "Authentication",
                 [
                     SettingsForm.fieldRow("Access Token", token),
-                    SettingsForm.label(
-                        "An empty token disables authentication. Use a token when accepting connections beyond this Mac. Milky uses it for API, event WebSocket and WebHook deliveries.",
-                        size: 12, secondary: true),
+                    appRow, callbackRow, verificationRow, encryptionRow, authHint,
                 ]),
             SettingsForm.section(
                 "Behavior",
@@ -488,6 +630,7 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
                 case .webSocketServer: "WebSocket Server"
                 case .webSocketClient: "WebSocket Client"
                 case .milkyService: "Milky Service"
+                case .botAPI: "Local API and Gateway"
                 }
             })
         transport.selectItem(at: modes.firstIndex(of: settings.transport) ?? 0)
@@ -496,39 +639,94 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
             path.stringValue = selectedProtocol.resolvingWebSocketClientPath(path.stringValue)
         }
         pathRow.isHidden = settings.transport != .webSocketClient
-        resourceRow.isHidden = selectedProtocol == .milky
+        resourceRow.isHidden = settings.transport == .milkyService || settings.transport == .botAPI
+        let hasCallback = selectedProtocol == .qqOfficial || selectedProtocol == .feishu
+        appRow.isHidden = settings.transport != .botAPI
+        qqRow.isHidden = selectedProtocol != .qqOfficial
+        callbackRow.isHidden = !hasCallback
+        verificationRow.isHidden = selectedProtocol != .feishu
+        encryptionRow.isHidden = selectedProtocol != .feishu
+        switch selectedProtocol {
+        case .discord:
+            authHint.stringValue =
+                "Use a local bot token in Rei and your client. The application ID defaults to the bot persona ID."
+        case .qqOfficial, .feishu:
+            authHint.stringValue =
+                "Enter a local app secret as the access token. The application ID defaults to the bot persona ID. Leave the callback URL empty to use the gateway alone."
+        default:
+            authHint.stringValue =
+                "An empty token disables authentication. Use a token when accepting connections beyond this Mac."
+        }
         webhookRow.isHidden = selectedProtocol != .milky
         reconnectRow.isHidden = settings.transport != .webSocketClient
+        onVisibilityChange?()
         updateEndpoint()
     }
 
     private func updateEndpoint() {
-        guard let value = try? validatedSettings() else {
-            endpoint.stringValue = "Enter a valid port and WebHook URLs"
+        let value: ConnectionSettings
+        do { value = try previewSettings() } catch {
+            endpoint.stringValue = error.localizedDescription
             return
         }
         if value.transport == .milkyService {
             endpoint.stringValue =
                 "API: http://\(value.host):\(value.port)/api/\nEvents: \(value.eventStreamURL?.absoluteString ?? "")"
+        } else if value.transport == .botAPI {
+            var address = URLComponents()
+            address.scheme = "http"
+            address.host = value.host
+            address.port = Int(value.port)
+            address.path = selectedProtocol == .discord ? "/api/v10" : ""
+            endpoint.stringValue = "API base: " + (address.string ?? "Invalid address")
         } else {
             endpoint.stringValue =
                 value.webSocketURL(defaultPath: selectedProtocol.webSocketClientDefaultPath ?? "/")?.absoluteString
                 ?? "Invalid endpoint"
         }
-        endpoint.isSelectable = true
+    }
+
+    private func parsedPort() throws -> UInt16 {
+        let value = port.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }), let number = UInt16(value), number > 0
+        else { throw NativeActionError(message: "Port must be a decimal integer between 1 and 65535") }
+        return number
+    }
+
+    private func previewSettings() throws -> ConnectionSettings {
+        var result = settings
+        result.port = try parsedPort()
+        result.host = host.stringValue
+        result.path = path.stringValue
+        return result
     }
 
     func validatedSettings() throws -> ConnectionSettings {
         loadViewIfNeeded()
         var result = settings
-        let value = port.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }), let number = UInt16(value), number > 0
-        else { throw NativeActionError(message: "Port must be a decimal integer between 1 and 65535") }
-        result.port = number
+        result.port = try parsedPort()
         result.host = host.stringValue
         result.path = path.stringValue
         result.resourceHost = resourceHost.stringValue
         result.accessToken = token.stringValue
+        result.applicationID = applicationID.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.callbackURL = callback.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.verificationToken = verification.stringValue
+        result.encryptKey = encryption.stringValue
+        result.qqGuildEvents = qqChats.indexOfSelectedItem == 1
+        if result.transport == .botAPI {
+            guard !result.accessToken.isEmpty else {
+                throw NativeActionError(message: "Enter a local bot token or app secret.")
+            }
+            if selectedProtocol != .discord, !result.callbackURL.isEmpty {
+                guard ConnectionSettings.webhookEndpoint(for: result.callbackURL) != nil else {
+                    throw NativeActionError(message: "Enter an absolute HTTP or HTTPS callback URL.")
+                }
+                if selectedProtocol == .feishu, result.verificationToken.isEmpty, result.encryptKey.isEmpty {
+                    throw NativeActionError(message: "Enter a verification token or encrypt key for Feishu callbacks.")
+                }
+            }
+        }
         result.autoReconnect = reconnect.state == .on
         guard let delay = Double(reconnectDelay.stringValue), delay >= 1, delay <= 60 else {
             throw NativeActionError(message: "Reconnect delay must be between 1 and 60 seconds")
@@ -598,8 +796,6 @@ private final class PersonaPreferencesController: NSViewController {
 
     private func refresh() {
         users = environment.users
-        if activeUserID == nil { activeUserID = environment.activeUserID }
-        if botUserID == nil { botUserID = environment.botUserID }
         for (control, id) in [(sender, activeUserID), (bot, botUserID)] {
             control.removeAllItems()
             control.addItems(withTitles: ["Not Set"] + users.map { $0.displayName + " · " + $0.id })

@@ -123,6 +123,7 @@ public enum TransportMode: String, Codable, Sendable, CaseIterable, Identifiable
     /// Rei runs the Milky protocol service. `/api/*` and `/event` are always
     /// available; configured WebHook destinations are additional event sinks.
     case milkyService
+    case botAPI
 
     public var id: String { rawValue }
 
@@ -152,6 +153,7 @@ public enum TransportMode: String, Codable, Sendable, CaseIterable, Identifiable
         case .webSocketServer: return "WebSocket Server (Forward Connection)"
         case .webSocketClient: return "WebSocket Client (Reverse Connection)"
         case .milkyService: return "Milky Protocol Service"
+        case .botAPI: return "Bot API Service"
         }
     }
 

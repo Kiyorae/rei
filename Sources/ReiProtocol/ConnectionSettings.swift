@@ -43,6 +43,11 @@ public struct ConnectionSettings: Codable, Sendable, Hashable {
     /// Application endpoints that receive copies of every Milky event. These are
     /// additive: `/event` remains available to WebSocket consumers at the same time.
     public var milkyWebhookURLs: [String]
+    public var applicationID: String = ""
+    public var callbackURL: String = ""
+    public var verificationToken: String = ""
+    public var encryptKey: String = ""
+    public var qqGuildEvents = false
 
     public var autoReconnect: Bool
 
@@ -123,6 +128,10 @@ public struct ConnectionSettings: Codable, Sendable, Hashable {
     }
 
     public static func milkyWebhookEndpoint(for rawValue: String) -> URL? {
+        webhookEndpoint(for: rawValue)
+    }
+
+    public static func webhookEndpoint(for rawValue: String) -> URL? {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: value),
             let scheme = components.scheme?.lowercased(),
@@ -154,6 +163,11 @@ public struct ConnectionSettings: Codable, Sendable, Hashable {
         case accessToken
         case milkyWebhookURLs
         case milkyWebhookURL
+        case applicationID
+        case callbackURL
+        case verificationToken
+        case encryptKey
+        case qqGuildEvents
         case autoReconnect
         case reconnectInterval
         case postSelfEvents
@@ -180,6 +194,11 @@ public struct ConnectionSettings: Codable, Sendable, Hashable {
         port = try container.decodeIfPresent(UInt16.self, forKey: .port) ?? Self.defaultPort
         path = try container.decodeIfPresent(String.self, forKey: .path) ?? ""
         accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken) ?? ""
+        applicationID = try container.decodeIfPresent(String.self, forKey: .applicationID) ?? ""
+        callbackURL = try container.decodeIfPresent(String.self, forKey: .callbackURL) ?? ""
+        verificationToken = try container.decodeIfPresent(String.self, forKey: .verificationToken) ?? ""
+        encryptKey = try container.decodeIfPresent(String.self, forKey: .encryptKey) ?? ""
+        qqGuildEvents = try container.decodeIfPresent(Bool.self, forKey: .qqGuildEvents) ?? false
         if let destinations = try container.decodeIfPresent(
             [String].self,
             forKey: .milkyWebhookURLs
@@ -210,6 +229,11 @@ public struct ConnectionSettings: Codable, Sendable, Hashable {
         try container.encode(port, forKey: .port)
         try container.encode(path, forKey: .path)
         try container.encode(accessToken, forKey: .accessToken)
+        try container.encode(applicationID, forKey: .applicationID)
+        try container.encode(callbackURL, forKey: .callbackURL)
+        try container.encode(verificationToken, forKey: .verificationToken)
+        try container.encode(encryptKey, forKey: .encryptKey)
+        try container.encode(qqGuildEvents, forKey: .qqGuildEvents)
         try container.encode(milkyWebhookURLs, forKey: .milkyWebhookURLs)
         try container.encode(autoReconnect, forKey: .autoReconnect)
         try container.encode(reconnectInterval, forKey: .reconnectInterval)

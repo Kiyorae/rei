@@ -15,8 +15,8 @@ struct ConversationManagementTests {
         defer { fixture.remove() }
         for choice in ProtocolChoice.allCases {
             fixture.environment.selectedProtocol = choice
-            #expect(fixture.environment.supportsGroupProfiles == (choice != .oneBotV12))
-            #expect(fixture.environment.supportsRequestEvents == (choice != .oneBotV12))
+            #expect(fixture.environment.supportsGroupProfiles == [.oneBotV11, .milky].contains(choice))
+            #expect(fixture.environment.supportsRequestEvents == [.oneBotV11, .milky].contains(choice))
         }
     }
 

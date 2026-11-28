@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ReiBotAPI
 import ReiCore
 import ReiLogging
 import ReiMilky
@@ -568,16 +569,16 @@ public final class AppEnvironment {
     }
 
     func supportsReactions(in chat: Chat) -> Bool {
-        effectiveProtocol == .milky && chat.scene == .group
+        [.milky, .discord, .feishu].contains(effectiveProtocol) && chat.scene == .group
     }
 
-    var supportsGroupModeration: Bool { effectiveProtocol != .oneBotV12 }
+    var supportsGroupModeration: Bool { [.oneBotV11, .milky].contains(effectiveProtocol) }
 
     func supportsNudges(in chat: Chat) -> Bool {
         switch effectiveProtocol {
         case .milky: return chat.scene != .temp
         case .oneBotV11: return chat.scene == .group
-        case .oneBotV12: return false
+        case .oneBotV12, .discord, .feishu, .qqOfficial: return false
         }
     }
 
@@ -804,6 +805,15 @@ public final class AppEnvironment {
                 assetResolver: MilkyAssetResolverImpl(media: mediaService, store: store)
             )
             implementation = milky
+        case .discord, .qqOfficial, .feishu:
+            let kind: BotPlatform =
+                switch protocolChoice {
+                case .qqOfficial: .qqOfficial
+                case .feishu: .feishu
+                default: .discord
+                }
+            implementation = BotAPI(
+                kind: kind, selfID: botUserID, platform: platform, media: mediaService, settings: connectionSettings)
         }
 
         appLog.record(
@@ -1195,6 +1205,9 @@ extension ProtocolChoice {
             .oneBotV12
         case .milky:
             .milky
+        case .discord: .discord
+        case .qqOfficial: .qqOfficial
+        case .feishu: .feishu
         }
     }
 }
@@ -1208,6 +1221,7 @@ extension TransportMode {
             .webSocketClient
         case .milkyService:
             .milkyService
+        case .botAPI: .botAPI
         }
     }
 }
@@ -1217,6 +1231,7 @@ public enum ProtocolChoice: String, Codable, Sendable, CaseIterable, Identifiabl
     case oneBotV11
     case oneBotV12
     case milky
+    case qqOfficial, discord, feishu
 
     public var id: String { rawValue }
 
@@ -1225,6 +1240,9 @@ public enum ProtocolChoice: String, Codable, Sendable, CaseIterable, Identifiabl
         case .oneBotV11: return "OneBot Protocol V11"
         case .oneBotV12: return "OneBot Protocol V12"
         case .milky: return "Milky Protocol V1.3"
+        case .discord: return "Discord API v10"
+        case .qqOfficial: return "QQ Official Bot API"
+        case .feishu: return "Feishu Open Platform"
         }
     }
 
@@ -1234,6 +1252,9 @@ public enum ProtocolChoice: String, Codable, Sendable, CaseIterable, Identifiabl
         case .oneBotV11: return "OneBot V11"
         case .oneBotV12: return "OneBot V12"
         case .milky: return "Milky 1.3"
+        case .discord: return "Discord"
+        case .qqOfficial: return "QQ Official"
+        case .feishu: return "Feishu"
         }
     }
 
@@ -1244,6 +1265,7 @@ public enum ProtocolChoice: String, Codable, Sendable, CaseIterable, Identifiabl
             return [.webSocketServer, .webSocketClient]
         case .milky:
             return [.milkyService]
+        case .qqOfficial, .discord, .feishu: return [.botAPI]
         }
     }
 
@@ -1254,7 +1276,7 @@ public enum ProtocolChoice: String, Codable, Sendable, CaseIterable, Identifiabl
             return OneBotVersion.v11.noneBotReverseWebSocketPath
         case .oneBotV12:
             return OneBotVersion.v12.noneBotReverseWebSocketPath
-        case .milky:
+        case .milky, .qqOfficial, .discord, .feishu:
             return nil
         }
     }
