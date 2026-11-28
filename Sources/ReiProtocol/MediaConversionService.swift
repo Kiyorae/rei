@@ -9,7 +9,8 @@ public actor MediaConversionService {
 
     private let media: MediaService
     private let ffmpegURL: URL?
-    private var conversions: [ConversionKey: Task<Asset, any Error>] = [:]
+    private var inFlight: [ConversionKey: Task<Asset, any Error>] = [:]
+    private var cachedAssets: [ConversionKey: Asset] = [:]
 
     public init(media: MediaService, ffmpegURL: URL? = nil) {
         self.media = media
@@ -27,7 +28,8 @@ public actor MediaConversionService {
 
     private func convert(asset: Asset, format: String, isVideo: Bool) async throws -> Asset {
         let key = ConversionKey(assetID: asset.id, format: format, isVideo: isVideo)
-        if let conversion = conversions[key] { return try await conversion.value }
+        if let cached = cachedAssets[key], await media.exists(cached.id) { return cached }
+        if let conversion = inFlight[key] { return try await conversion.value }
         let media = media
         let executable = ffmpegURL
         let task = Task {
@@ -45,13 +47,12 @@ public actor MediaConversionService {
             }
             return result
         }
-        conversions[key] = task
-        do {
-            return try await task.value
-        } catch {
-            conversions[key] = nil
-            throw error
-        }
+        inFlight[key] = task
+        defer { inFlight[key] = nil }
+        let result = try await task.value
+        if cachedAssets.count >= 256 { cachedAssets.removeAll(keepingCapacity: true) }
+        cachedAssets[key] = result
+        return result
     }
 
     private struct ConversionKey: Hashable {
