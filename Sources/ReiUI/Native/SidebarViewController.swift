@@ -35,18 +35,19 @@ private final class SidebarSectionView: NSView {
 }
 
 private final class SidebarConversationRow: NSTableCellView {
-    init(item: SidebarItem) {
+    static let rowID = NSUserInterfaceItemIdentifier("SidebarConversation")
+    private let titleLabel = NativeUI.label("")
+    private let previewLabel = NativeUI.label("", style: .caption1, secondary: true)
+    private let avatar = AvatarImageView(name: "", path: nil, size: 24)
+
+    init() {
         super.init(frame: .zero)
-        let titleLabel = NativeUI.label(item.title)
-        let previewLabel = NativeUI.label(item.detail, secondary: true)
-        titleLabel.font = .systemFont(ofSize: 13)
-        previewLabel.font = .systemFont(ofSize: 11)
+        identifier = Self.rowID
         for label in [titleLabel, previewLabel] {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
         textField = titleLabel
-        let avatar = AvatarImageView(name: item.title, path: item.avatar, group: item.chat?.scene == .group, size: 24)
         let labels = NativeUI.column([titleLabel, previewLabel], spacing: 3)
         titleLabel.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
         previewLabel.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
@@ -58,6 +59,12 @@ private final class SidebarConversationRow: NSTableCellView {
             row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+    }
+
+    func display(_ item: SidebarItem) {
+        titleLabel.stringValue = item.title
+        previewLabel.stringValue = item.detail
+        avatar.display(name: item.title, path: item.avatar, group: item.chat?.scene == .group)
         setAccessibilityLabel(item.title + ". " + item.detail)
     }
 
@@ -79,9 +86,13 @@ final class SidebarViewController: NSViewController {
     private let emptyDetail = NativeUI.label(
         "Create a persona or group to get started.", style: .caption1, secondary: true)
     private lazy var emptyState = NativeUI.column([emptyTitle, emptyDetail], spacing: 6)
-    private lazy var list = ItemListController<SidebarItem> { item in
+    private lazy var list = ItemListController<SidebarItem> { table, item in
         if item.isHeader { return SidebarSectionView(title: item.title, count: item.detail) }
-        return SidebarConversationRow(item: item)
+        let row =
+            table.makeView(withIdentifier: SidebarConversationRow.rowID, owner: nil) as? SidebarConversationRow
+            ?? SidebarConversationRow()
+        row.display(item)
+        return row
     }
     private var query = ""
     private var observation: ModelObservation?

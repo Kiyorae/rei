@@ -9,7 +9,7 @@ where Item.ID: Hashable & Sendable {
     var menuForItem: ((Item) -> NSMenu)?
     var allowsSelection: (Item) -> Bool = { _ in true }
     var rowHeight: (Item) -> CGFloat = { _ in 48 }
-    private let makeView: (Item) -> NSView
+    private let makeView: (NSTableView, Item) -> NSView
     private var dataSource: NSTableViewDiffableDataSource<Int, Item.ID>!
     private var items: [Item.ID: Item] = [:]
     private var latestItems: [Item] = []
@@ -18,7 +18,11 @@ where Item.ID: Hashable & Sendable {
     private var isApplying = false
     private var updateTask: Task<Void, Never>?
 
-    init(makeView: @escaping (Item) -> NSView) {
+    convenience init(makeView: @escaping (Item) -> NSView) {
+        self.init { _, item in makeView(item) }
+    }
+
+    init(makeView: @escaping (NSTableView, Item) -> NSView) {
         self.makeView = makeView
         super.init(nibName: nil, bundle: nil)
     }
@@ -38,9 +42,9 @@ where Item.ID: Hashable & Sendable {
         tableView.delegate = self
         tableView.menu = NSMenu()
         tableView.menu?.delegate = self
-        dataSource = NSTableViewDiffableDataSource(tableView: tableView) { [weak self] _, _, _, id in
+        dataSource = NSTableViewDiffableDataSource(tableView: tableView) { [weak self] table, _, _, id in
             guard let self, let item = items[id] else { return NSView() }
-            return makeView(item)
+            return makeView(table, item)
         }
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
