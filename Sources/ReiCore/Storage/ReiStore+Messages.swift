@@ -14,6 +14,12 @@ extension ReiStore {
         try await executor.save(message)
     }
 
+    public func editMessage(
+        id: String, by sender: String, content: [MessageSegment], formatting: Message.Formatting? = nil
+    ) async throws -> Message? {
+        try await executor.editMessage(id: id, by: sender, content: content, formatting: formatting)
+    }
+
     public func message(id: String) async throws -> Message? {
         try await executor.message(id: id)
     }
@@ -49,6 +55,12 @@ extension ReiStore {
             startSeq: startSeq,
             limit: limit
         )
+    }
+
+    public func messagePage(in chat: Chat, after: Int64? = nil, before: Int64? = nil, descending: Bool, limit: Int)
+        async throws -> [Message]
+    {
+        try await executor.messagePage(in: chat, after: after, before: before, descending: descending, limit: limit)
     }
 
     public func recallMessage(id: String, by operatorID: String) async throws -> Message? {
@@ -155,6 +167,21 @@ extension StoreExecutor {
         publish([.messages, .conversations])
     }
 
+    func editMessage(id: String, by sender: String, content: [MessageSegment], formatting: Message.Formatting?) throws
+        -> Message?
+    {
+        guard let record = try messageRecord(id: id), record.recalledAt == nil, record.senderID == sender else {
+            return nil
+        }
+        let encodedFormatting = try formatting.map(PersistenceCodec.encode)
+        record.content = try PersistenceCodec.encode(content)
+        record.formatting = encodedFormatting
+        record.editedAt = .now
+        try modelContext.save()
+        publish([.messages, .conversations])
+        return try record.domainValue()
+    }
+
     func message(id: String) throws -> Message? {
         try messageRecord(id: id)?.domainValue()
     }
@@ -220,6 +247,21 @@ extension StoreExecutor {
             }
         }
         return nil
+    }
+
+    func messagePage(in chat: Chat, after: Int64?, before: Int64?, descending: Bool, limit: Int) throws -> [Message] {
+        let scene = chat.scene.rawValue
+        let peer = chat.peerID
+        let bot = chat.selfID
+        let lower = after ?? Int64.min
+        let upper = before ?? Int64.max
+        var descriptor = FetchDescriptor<MessageRecord>(
+            predicate: #Predicate {
+                $0.scene == scene && $0.peerID == peer && $0.selfID == bot && $0.recalledAt == nil && $0.seq > lower
+                    && $0.seq < upper
+            }, sortBy: [SortDescriptor(\MessageRecord.seq, order: descending ? .reverse : .forward)])
+        descriptor.fetchLimit = min(101, max(1, limit))
+        return try modelContext.fetch(descriptor).map { try $0.domainValue() }
     }
 
     func history(

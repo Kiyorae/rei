@@ -215,7 +215,8 @@ extension MessageRecord {
             direction: message.direction.rawValue,
             recalledAt: message.recalledAt,
             recalledBy: message.recalledBy,
-            reactions: PersistenceCodec.encode(message.reactions)
+            reactions: PersistenceCodec.encode(message.reactions), editedAt: message.editedAt,
+            formatting: message.formatting.map(PersistenceCodec.encode), threadRoot: message.threadRootID
         )
     }
 
@@ -230,6 +231,9 @@ extension MessageRecord {
         direction = message.direction.rawValue
         recalledAt = message.recalledAt
         recalledBy = message.recalledBy
+        editedAt = message.editedAt
+        formatting = try message.formatting.map(PersistenceCodec.encode)
+        threadRoot = message.threadRootID
         reactions = try PersistenceCodec.encode(message.reactions)
     }
 
@@ -252,7 +256,10 @@ extension MessageRecord {
             direction: direction,
             recalledAt: recalledAt,
             recalledBy: recalledBy,
-            reactions: reactions.map { try PersistenceCodec.decode([MessageReaction].self, from: $0) } ?? []
+            reactions: reactions.map { try PersistenceCodec.decode([MessageReaction].self, from: $0) } ?? [],
+            editedAt: editedAt,
+            formatting: formatting.map { try PersistenceCodec.decode(Message.Formatting.self, from: $0) },
+            threadRootID: threadRoot
         )
     }
 }

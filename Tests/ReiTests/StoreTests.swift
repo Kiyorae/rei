@@ -464,4 +464,81 @@ struct StoreTests {
         #expect(chats.first?.lastMessage.content.plainText == "Private message")
         #expect(chats.last?.lastMessage.content.plainText == "Last group sequence")
     }
+
+    @Test("Deleting a group clears bans and timers before its ID is reused")
+    func groupDeletionClearsModeration() async throws {
+        let fixture = try await makeFixture()
+        let groupID = fixture.group.id
+        let ends = Date.now.addingTimeInterval(600)
+        _ = try await fixture.store.applyGroupModeration(
+            groupID: groupID, operatorID: fixture.alice.id,
+            action: .wholeMute(.timed(start: .now, end: ends)))
+        _ = try await fixture.store.applyGroupModeration(
+            groupID: groupID, operatorID: fixture.alice.id,
+            action: .muteMembers([MemberMuteUpdate(userID: fixture.bob.id, until: ends)]))
+        _ = try await fixture.store.applyGroupModeration(
+            groupID: groupID, operatorID: fixture.alice.id, action: .blacklist([fixture.bob.id], add: true))
+        #expect(try await fixture.store.groupMutePolicy(groupID: groupID) != .off)
+        #expect(
+            try await fixture.store.groupBlacklist(
+                groupID: groupID, operatorID: fixture.alice.id, after: nil, limit: 10
+            ).map(\.user.id) == [fixture.bob.id])
+
+        try await fixture.store.deleteGroup(id: groupID)
+        try await fixture.store.save(Group(id: groupID, name: "Recreated"))
+        try await fixture.store.save(GroupMember(groupID: groupID, userID: fixture.alice.id, role: .owner))
+        try await fixture.store.save(GroupMember(groupID: groupID, userID: fixture.bob.id))
+
+        #expect(try await fixture.store.groupMutePolicy(groupID: groupID) == .off)
+        #expect(try await fixture.store.isGroupEffectivelyMuted(groupID: groupID, at: ends) == false)
+        #expect(
+            try await fixture.store.groupBlacklist(
+                groupID: groupID, operatorID: fixture.alice.id, after: nil, limit: 10
+            ).isEmpty)
+        #expect(try await fixture.store.member(groupID: groupID, userID: fixture.bob.id)?.isMuted == false)
+    }
+
+    @Test("Deleting a user clears bans and timers before their ID is reused")
+    func userDeletionClearsModeration() async throws {
+        let fixture = try await makeFixture()
+        let groupID = fixture.group.id
+        let ends = Date.now.addingTimeInterval(600)
+        _ = try await fixture.store.applyGroupModeration(
+            groupID: groupID, operatorID: fixture.alice.id,
+            action: .muteMembers([MemberMuteUpdate(userID: fixture.bob.id, until: ends)]))
+        _ = try await fixture.store.applyGroupModeration(
+            groupID: groupID, operatorID: fixture.alice.id, action: .blacklist([fixture.bob.id], add: true))
+
+        try await fixture.store.deleteUser(id: fixture.bob.id)
+        #expect(try await fixture.store.user(id: fixture.bob.id) == nil)
+        #expect(
+            try await fixture.store.groupBlacklist(
+                groupID: groupID, operatorID: fixture.alice.id, after: nil, limit: 10
+            ).isEmpty)
+        #expect(try await fixture.store.members(groupID: groupID).map(\.userID) == [fixture.alice.id])
+
+        try await fixture.store.save(User(id: fixture.bob.id, name: "Bob"))
+        let admitted = try await fixture.store.admitGroupMember(
+            groupID: groupID, userID: fixture.bob.id, operatorID: fixture.alice.id, approving: nil)
+        #expect(admitted.userID == fixture.bob.id)
+        #expect(try await fixture.store.member(groupID: groupID, userID: fixture.bob.id)?.isMuted == false)
+    }
+
+    @Test("IDGenerator preserves non-zero prefixes, integer round-trips, and monotonic bursts")
+    func idGeneratorInvariants() throws {
+        let users = (0..<1_200).map { _ in IDGenerator.userID() }
+        let groups = (0..<1_200).map { _ in IDGenerator.groupID() }
+        let messages = (0..<1_200).map { _ in IDGenerator.messageID() }
+        #expect(Set(users).count == users.count)
+        #expect(Set(groups).count == groups.count)
+        #expect(Set(messages).count == messages.count)
+        #expect(users.allSatisfy { $0.count == 10 && $0.hasPrefix("1") && String(Int64($0) ?? 0) == $0 })
+        #expect(groups.allSatisfy { $0.count == 9 && $0.hasPrefix("5") && String(Int64($0) ?? 0) == $0 })
+        #expect(
+            messages.allSatisfy {
+                $0.count == 16 && $0.hasPrefix("7") && String(Int64($0) ?? 0) == $0
+                    && Int64($0).map { JSONValue($0).int64Value == $0 } == true
+            })
+        #expect(messages == messages.sorted())
+    }
 }

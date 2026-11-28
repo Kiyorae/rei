@@ -126,7 +126,7 @@ public final class ReiStore: Sendable {
 }
 
 enum ReiContainerFactory {
-    private static var schema: Schema { Schema(versionedSchema: ReiSchemaV3.self) }
+    private static var schema: Schema { Schema(versionedSchema: ReiSchemaV5.self) }
 
     static func persistent(path: String) throws -> ModelContainer {
         let configuration = ModelConfiguration(
@@ -274,6 +274,7 @@ actor StoreExecutor {
         let userID = id
         try modelContext.transaction {
             try deleteUserFeatures(userID: userID)
+            try deleteModerationPolicies(userID: userID)
             if let record = try userRecord(id: userID) {
                 modelContext.delete(record)
             }
@@ -323,6 +324,7 @@ actor StoreExecutor {
         let groupScene = ChatScene.group.rawValue
         try modelContext.transaction {
             try deleteGroupFeatures(groupID: groupID)
+            try deleteModerationPolicies(groupID: groupID)
             if let record = try groupRecord(id: groupID) {
                 modelContext.delete(record)
             }

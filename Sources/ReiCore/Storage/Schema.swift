@@ -255,11 +255,15 @@ enum ReiSchemaV1: VersionedSchema {
 }
 
 enum ReiMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [ReiSchemaV1.self, ReiSchemaV2.self, ReiSchemaV3.self] }
+    static var schemas: [any VersionedSchema.Type] {
+        [ReiSchemaV1.self, ReiSchemaV2.self, ReiSchemaV3.self, ReiSchemaV4.self, ReiSchemaV5.self]
+    }
     static var stages: [MigrationStage] {
         [
             .lightweight(fromVersion: ReiSchemaV1.self, toVersion: ReiSchemaV2.self),
             .lightweight(fromVersion: ReiSchemaV2.self, toVersion: ReiSchemaV3.self),
+            .lightweight(fromVersion: ReiSchemaV3.self, toVersion: ReiSchemaV4.self),
+            .lightweight(fromVersion: ReiSchemaV4.self, toVersion: ReiSchemaV5.self),
         ]
     }
 }
@@ -268,6 +272,7 @@ typealias UserRecord = ReiSchemaV1.UserRecord
 typealias GroupRecord = ReiSchemaV1.GroupRecord
 typealias GroupMemberRecord = ReiSchemaV1.GroupMemberRecord
 typealias FriendshipRecord = ReiSchemaV1.FriendshipRecord
-typealias MessageRecord = ReiSchemaV2.MessageRecord
+typealias MessageRecord = ReiSchemaV5.MessageRecord
+typealias GroupModerationRecord = ReiSchemaV5.GroupModerationRecord
 typealias PendingRequestRecord = ReiSchemaV1.PendingRequestRecord
 typealias AssetRecord = ReiSchemaV1.AssetRecord

@@ -23,6 +23,20 @@ public struct Message: Identifiable, Hashable, Sendable, Codable {
     public var recalledAt: Date?
     /// Who recalled it, when that differs from the sender (an admin, say).
     public var recalledBy: String?
+    public var editedAt: Date?
+    public var formatting: Formatting?
+    /// Root message of the topic this message belongs to, for thread replies.
+    public var threadRootID: String?
+
+    public struct Formatting: Codable, Hashable, Sendable {
+        public let identifier: String
+        public let data: Data
+
+        public init(identifier: String, data: Data) {
+            self.identifier = identifier
+            self.data = data
+        }
+    }
     public var reactions: [MessageReaction]
 
     public enum Direction: String, Hashable, Sendable, Codable {
@@ -49,7 +63,8 @@ public struct Message: Identifiable, Hashable, Sendable, Codable {
         direction: Direction,
         recalledAt: Date? = nil,
         recalledBy: String? = nil,
-        reactions: [MessageReaction] = []
+        reactions: [MessageReaction] = [], editedAt: Date? = nil, formatting: Formatting? = nil,
+        threadRootID: String? = nil
     ) {
         self.id = id
         self.seq = seq
@@ -63,6 +78,9 @@ public struct Message: Identifiable, Hashable, Sendable, Codable {
         self.recalledAt = recalledAt
         self.recalledBy = recalledBy
         self.reactions = reactions
+        self.editedAt = editedAt
+        self.formatting = formatting
+        self.threadRootID = threadRootID
     }
 }
 
