@@ -536,6 +536,30 @@ public final class AppEnvironment {
         }
     }
 
+    func canEditText(_ message: Message) -> Bool {
+        [.discord, .feishu].contains(effectiveProtocol) && !message.isRecalled && message.senderID == activeUserID
+            && canInteract(in: message.chat) && !message.content.plainText.isEmpty
+            && message.content.allSatisfy {
+                switch $0 {
+                case .text, .reply: true
+                default: false
+                }
+            }
+    }
+
+    func editText(_ message: Message, text: String) async throws {
+        try await performThrowing(.editMessage) {
+            try self.validateMessageOperation(in: message.chat)
+            guard self.canEditText(message), let sender = self.activeUserID else {
+                throw PlatformError.notPermitted("You can only edit your own text messages in this conversation.")
+            }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PlatformError.invalidParameter("Enter a message before saving.")
+            }
+            _ = try await self.platform.editMessage(id: message.id, operatorID: sender, content: [.text(text)])
+        }
+    }
+
     public func setReaction(_ reaction: Reaction, on message: Message, added: Bool) async {
         guard let activeUserID else { return }
         await performReportingFailure(.reactToMessage) {

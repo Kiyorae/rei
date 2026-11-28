@@ -34,6 +34,7 @@ final class MessageBubbleRow: NSView {
         heading.stringValue =
             name + "  " + message.time.formatted(date: .omitted, time: .shortened)
             + (role == .owner ? "  Owner" : role == .admin ? "  Admin" : "")
+            + (message.editedAt == nil ? "" : "  Edited")
         if renderedID != message.id || renderedContent != message.content || renderedRecalled != message.isRecalled
             || renderedOutgoing != outgoing
         {
@@ -218,6 +219,24 @@ final class MessageBubbleRow: NSView {
             let reply = ActionMenuItem("Reply") { presentation.reply(message) }
             reply.isEnabled = environment.canInteract(in: chat)
             menu.addItem(reply)
+            if environment.canEditText(message) {
+                menu.addItem(
+                    ActionMenuItem("Edit Message…") { [weak self] in
+                        guard let window = self?.window else { return }
+                        let scroll = NSTextView.scrollableTextView()
+                        guard let editor = scroll.documentView as? NSTextView else { return }
+                        editor.isRichText = false
+                        editor.string = message.content.plainText
+                        editor.font = .preferredFont(forTextStyle: .body)
+                        editor.setAccessibilityLabel("Message text")
+                        scroll.borderType = .bezelBorder
+                        scroll.heightAnchor.constraint(equalToConstant: 96).isActive = true
+                        FormSheetController(title: "Edit Message", fields: [scroll], submit: "Save") {
+                            try await environment.editText(message, text: editor.string)
+                        }.present(on: window)
+                        editor.window?.makeFirstResponder(editor)
+                    })
+            }
             if environment.supportsReactions(in: chat) {
                 menu.addItem(ActionMenuItem("Add Reaction…") { [weak self] in self?.showReactions() })
             }

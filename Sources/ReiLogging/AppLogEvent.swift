@@ -42,6 +42,7 @@ public enum AppLogOperation: String, CaseIterable, Codable, Sendable {
     case clearMessageHistory = "message.history.clear"
     case sendMessage = "message.send"
     case recallMessage = "message.recall"
+    case editMessage = "message.edit"
     case reactToMessage = "message.react"
     case nudgeUser = "user.nudge"
     case muteGroupMember = "group.member.mute"
