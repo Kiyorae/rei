@@ -134,8 +134,9 @@ final class ConversationContentPane: NSViewController {
         case .highlights: children = highlights()
         case .settings: children = []
         }
+        let existing = Set(column.arrangedSubviews.map(ObjectIdentifier.init))
         NativeUI.replace(column, with: children)
-        for child in children {
+        for child in children where !existing.contains(ObjectIdentifier(child)) {
             child.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -32).isActive = true
         }
     }

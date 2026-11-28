@@ -510,6 +510,25 @@ struct WorkspaceLayoutTests {
         (view as? T).map { [$0] } ?? view.subviews.flatMap { descendants(type, in: $0) }
     }
 
+    @Test("Filtering group members in the inspector keeps the search field focused")
+    func memberSearchPreservesFocus() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let model = ConversationContentModel(environment: fixture.environment, chat: fixture.chat)
+        let pane = ConversationContentPane(model: model, section: .members)
+        let window = offscreenWindow(for: pane, size: NSSize(width: 340, height: 520))
+        defer { closeOffscreen(window) }
+        let search = try #require(descendants(NSSearchField.self, in: pane.view).first)
+        #expect(window.makeFirstResponder(search))
+        let editor = try #require(search.currentEditor())
+        #expect(window.firstResponder === editor)
+        search.stringValue = "Alex"
+        search.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: search))
+        pane.view.layoutSubtreeIfNeeded()
+        #expect(search.window === window)
+        #expect(window.firstResponder === editor)
+    }
+
     @MainActor
     private struct Fixture {
         let directory: URL

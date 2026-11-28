@@ -202,11 +202,15 @@ enum NativeUI {
     }
 
     static func replace(_ stack: NSStackView, with children: [NSView]) {
-        for view in stack.arrangedSubviews {
+        let retained = Set(children.map(ObjectIdentifier.init))
+        for view in stack.arrangedSubviews where !retained.contains(ObjectIdentifier(view)) {
             stack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        for child in children { stack.addArrangedSubview(child) }
+        for (index, child) in children.enumerated() {
+            if stack.arrangedSubviews.indices.contains(index), stack.arrangedSubviews[index] === child { continue }
+            stack.insertArrangedSubview(child, at: index)
+        }
     }
 
     static func copy(_ text: String) {
