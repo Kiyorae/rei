@@ -34,6 +34,7 @@ public struct DomainEvent: Identifiable, Hashable, Sendable {
         // MARK: Messages
 
         case message(Message)
+        case messageEdited(Message)
         case messageRecalled(MessageRecalled)
         case peerPinChanged(chat: Chat, isPinned: Bool)
         case messageEssenceChanged(MessageEssenceChange)

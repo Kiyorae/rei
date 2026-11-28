@@ -113,7 +113,7 @@ public actor PlatformService {
         peerID: String,
         senderID: String,
         selfID: String,
-        content: [MessageSegment]
+        content: [MessageSegment], formatting: Message.Formatting? = nil, threadRootID: String? = nil
     ) async throws -> Message {
         try await validateCanSend(
             scene: scene,
@@ -132,6 +132,14 @@ public actor PlatformService {
                 throw PlatformError.notPermitted("A reply must reference a message in the same conversation")
             }
         }
+        if let threadRootID {
+            guard let root = try await store.message(id: threadRootID), !root.isRecalled else {
+                throw PlatformError.messageNotFound(threadRootID)
+            }
+            guard root.chat == chat else {
+                throw PlatformError.notPermitted("A thread root must belong to the same conversation")
+            }
+        }
 
         let message = Message(
             scene: scene,
@@ -139,7 +147,7 @@ public actor PlatformService {
             senderID: senderID,
             selfID: selfID,
             content: content,
-            direction: senderID == selfID ? .incoming : .outgoing
+            direction: senderID == selfID ? .incoming : .outgoing, formatting: formatting, threadRootID: threadRootID
         )
         let stored = try await store.append(message)
 
@@ -196,6 +204,34 @@ public actor PlatformService {
                 )
             }
         }
+    }
+
+    public func editMessage(
+        id: String, operatorID: String, content: [MessageSegment], formatting: Message.Formatting? = nil
+    ) async throws -> Message {
+        guard let existing = try await store.message(id: id), !existing.isRecalled else {
+            throw PlatformError.messageNotFound(id)
+        }
+        guard existing.senderID == operatorID else {
+            throw PlatformError.notPermitted("You can only edit your own messages")
+        }
+        guard !content.isEmpty, content.replyTarget == nil else {
+            throw PlatformError.invalidParameter("Keep the original reply target when editing a message")
+        }
+        try await validateCanSend(
+            scene: existing.scene, peerID: existing.peerID, senderID: operatorID, selfID: existing.selfID)
+        let references = existing.content.filter {
+            if case .reply = $0 { return true }
+            return false
+        }
+        guard
+            let edited = try await store.editMessage(
+                id: id, by: operatorID, content: references + content, formatting: formatting)
+        else {
+            throw PlatformError.messageNotFound(id)
+        }
+        publish(DomainEvent(selfID: edited.selfID, payload: .messageEdited(edited)), origin: operatorID)
+        return edited
     }
 
     /// Recalls a message, if the operator is allowed to.

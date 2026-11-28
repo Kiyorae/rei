@@ -221,6 +221,8 @@ struct MilkyEventEncoder: Sendable {
                     ])
             ]
 
+        case .messageEdited:
+            return []
         case .connected:
             // Milky defines no connect event.
             return []

@@ -76,7 +76,7 @@ struct OneBotEventEncoder: Sendable {
             // A v11 extension in practice, not in either standard.
             return []
 
-        case .peerPinChanged, .messageEssenceChanged, .privateFileUploaded:
+        case .peerPinChanged, .messageEssenceChanged, .privateFileUploaded, .messageEdited:
             return []
 
         case .groupFileUploaded(let upload):
