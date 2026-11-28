@@ -8,7 +8,6 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
     let tableView = TranscriptTableView()
     private let documentView = TranscriptDocumentView()
     private let latestButton = NSButton(title: "Jump to Latest", target: nil, action: nil)
-    private lazy var latestGlass = NativeUI.glassButton(latestButton)
     private var latestBottom: NSLayoutConstraint?
     private var bottomOverlayHeight: CGFloat = 0
     private let environment: AppEnvironment
@@ -91,21 +90,21 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
         )
         latestButton.target = self
         latestButton.action = #selector(jumpToLatest)
-        latestButton.bezelStyle = .rounded
+        NativeUI.configureGlassButton(latestButton)
         latestButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
         latestButton.imagePosition = .imageLeading
-        latestGlass.isHidden = true
-        latestGlass.translatesAutoresizingMaskIntoConstraints = false
+        latestButton.isHidden = true
+        latestButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
-        view.addSubview(latestGlass)
-        let latestBottom = latestGlass.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
+        view.addSubview(latestButton)
+        let latestBottom = latestButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
         self.latestBottom = latestBottom
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            latestGlass.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            latestButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             latestBottom,
         ])
     }
@@ -205,7 +204,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
             scroll(to: rect.midY - readableHeight / 2, animated: !reduceMotion)
             readingAnchor = (request.messageID, readableHeight / 2 - rect.height / 2)
         }
-        latestGlass.isHidden = !hasNewMessages
+        latestButton.isHidden = !hasNewMessages
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
@@ -256,7 +255,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
         showcase?.isFollowing = false
         showcase?.isPlaying = false
         captureAnchor()
-        latestGlass.isHidden = !hasNewMessages
+        latestButton.isHidden = !hasNewMessages
     }
 
     private func captureAnchor() {
@@ -277,7 +276,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
         followsLatest = true
         hasNewMessages = false
         readingAnchor = nil
-        latestGlass.isHidden = true
+        latestButton.isHidden = true
         scrollToBottom(animated: !reduceMotion)
     }
 

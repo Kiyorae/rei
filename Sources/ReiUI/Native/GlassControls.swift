@@ -9,6 +9,9 @@ extension NativeUI {
     static func glass(_ content: NSView, cornerRadius: CGFloat = 16, inset: CGFloat = 0) -> NSGlassEffectView {
         let glass = NSGlassEffectView()
         glass.style = .regular
+        #if compiler(>=6.4)
+            if #available(macOS 27, *) { glass.effectIsInteractive = true }
+        #endif
         glass.cornerRadius = cornerRadius
         if inset > 0 {
             let padding = NSView()
@@ -18,21 +21,6 @@ extension NativeUI {
             glass.contentView = content
         }
         return glass
-    }
-
-    static func glassButton(_ button: NSButton) -> NSGlassEffectView {
-        button.isBordered = false
-        if button.title.isEmpty { button.imagePosition = .imageOnly }
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
-        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
-        return glass(button, inset: 4)
-    }
-
-    static func glassGroup(_ content: NSView, spacing: CGFloat = 8) -> NSGlassEffectContainerView {
-        let group = NSGlassEffectContainerView()
-        group.spacing = spacing
-        group.contentView = content
-        return group
     }
 
 }

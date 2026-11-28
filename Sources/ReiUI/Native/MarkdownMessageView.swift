@@ -42,7 +42,9 @@ final class MarkdownMessageView: MarkdownTextView, NSUserInterfaceValidations {
         theme.spacings.final = 0
         theme.spacings.paragraph = 8
         theme.spacings.headingBefore = 10
-        setContentImmediately(MarkdownContent(markdown: source, theme: theme), theme: theme)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            setContentImmediately(MarkdownContent(markdown: source, theme: theme), theme: theme)
+        }
         preferredSize = boundingSize(for: 560)
         var blocks = content.blocks
         while let block = blocks.popLast() {
@@ -65,7 +67,7 @@ final class MarkdownMessageView: MarkdownTextView, NSUserInterfaceValidations {
     }
 
     override func layout() {
-        guard bounds.width > 0 else {
+        guard bounds.width > 0, bounds.width != measuredWidth else {
             super.layout()
             return
         }
@@ -84,6 +86,14 @@ final class MarkdownMessageView: MarkdownTextView, NSUserInterfaceValidations {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         trackedScrollView = enclosingScrollView
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            super.viewDidChangeEffectiveAppearance()
+        }
+        measuredWidth = 0
+        needsLayout = true
     }
 
     private var focusedLabel: TextLabelView? {

@@ -93,10 +93,11 @@ final class MessageBubbleRow: NSView {
         let bubble = NSView()
         bubble.wantsLayer = true
         bubble.layer?.cornerRadius = 16
+        bubble.layer?.cornerCurve = .continuous
         self.bubble = bubble
         updateBubbleColor()
         NativeUI.embed(content, in: bubble, inset: 12)
-        heading.font = .systemFont(ofSize: 11)
+        heading.font = .preferredFont(forTextStyle: .caption1)
         let column = NativeUI.column([heading, bubble, reactions], spacing: 5)
         column.widthAnchor.constraint(lessThanOrEqualToConstant: 640).isActive = true
         bubble.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
@@ -155,9 +156,7 @@ final class MessageBubbleRow: NSView {
 
     private func updateBubbleColor() {
         bubble?.layer?.backgroundColor =
-            (renderedOutgoing
-            ? NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
-            : NSColor.quaternaryLabelColor.withAlphaComponent(0.05)).cgColor
+            (renderedOutgoing ? NSColor.secondarySystemFill : NSColor.quaternarySystemFill).cgColor
     }
 
     override func updateTrackingAreas() {

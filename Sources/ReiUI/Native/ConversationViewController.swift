@@ -28,9 +28,7 @@ final class ConversationViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
-        heading.font = .systemFont(ofSize: 14, weight: .semibold)
         heading.maximumNumberOfLines = 1
-        detail.font = .systemFont(ofSize: 11)
         detail.maximumNumberOfLines = 1
         header.addArrangedSubview(heading)
         header.addArrangedSubview(detail)
