@@ -44,6 +44,10 @@ fingerprint=$(
 )
 build="$cache/builds/$fingerprint"
 
+locked_package() {
+    awk -F '|' -v name="$1" '$1 == name { print $1 "-" $2; found++ } END { exit found != 1 }' "$lock"
+}
+
 if [ ! -f "$build/complete" ]; then
     while IFS='|' read -r name version archive checksum source_url; do
         case "$name" in ''|\#*) continue ;; esac
@@ -51,18 +55,20 @@ if [ ! -f "$build/complete" ]; then
         if [ ! -f "$destination" ]; then
             partial=$(mktemp "$downloads/.download.XXXXXX")
             echo "Downloading $name $version from its upstream release site"
-            if ! curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 \
-                --max-time 300 "$source_url" --output "$partial"; then
-                rm -f "$partial"
-                exit 1
-            fi
-            actual=$(shasum -a 256 "$partial" | awk '{print $1}')
-            if [ "$actual" != "$checksum" ]; then
-                rm -f "$partial"
-                echo "Source checksum mismatch for $archive" >&2
-                exit 1
-            fi
-            mv "$partial" "$destination"
+            urls=("$source_url")
+            case "$source_url" in https://downloads.sourceforge.net/*)
+                urls+=("https://netix.dl.sourceforge.net/${source_url#https://downloads.sourceforge.net/}") ;;
+            esac
+            for url in "${urls[@]}"; do
+                if curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 \
+                    --max-time 300 "$url" --output "$partial" && \
+                    [ "$(shasum -a 256 "$partial" | awk '{print $1}')" = "$checksum" ]; then
+                    mv "$partial" "$destination"
+                    break
+                fi
+            done
+            rm -f "$partial"
+            if [ ! -f "$destination" ]; then echo "No verified source for $archive" >&2; exit 1; fi
         fi
         actual=$(shasum -a 256 "$destination" | awk '{print $1}')
         if [ "$actual" != "$checksum" ]; then
@@ -82,7 +88,7 @@ if [ ! -f "$build/complete" ]; then
             cd "$build/host"
             trap 'tail -n 50 ./*.log >&2' ERR
             CC="$compiler" CFLAGS="-O2 -std=gnu11 -isysroot $sdk" \
-                "$sources/pkgconf-3.0.5/configure" --prefix="$build/host-prefix" \
+                "$sources/$(locked_package pkgconf)/configure" --prefix="$build/host-prefix" \
                 --disable-shared --enable-static --with-pkg-config-dir= \
                 > configure.log 2>&1
             make -j "$jobs" > build.log 2>&1
@@ -96,7 +102,8 @@ if [ ! -f "$build/complete" ]; then
         mkdir -p "$prefix"
         flags="-O2 -arch $architecture -isysroot $sdk -mmacosx-version-min=$deployment_target"
         case "$architecture" in arm64) host=aarch64-apple-darwin ;; x86_64) host=x86_64-apple-darwin ;; esac
-        for package in lame-4.0 opencore-amr-0.1.6 speex-1.2.1; do
+        for name in lame opencore-amr speex; do
+            package=$(locked_package "$name")
             package_build="$build/$architecture/$package"
             if [ -f "$package_build/complete" ]; then continue; fi
             mkdir -p "$package_build"
@@ -124,12 +131,13 @@ if [ ! -f "$build/complete" ]; then
         ffmpeg_build="$build/$architecture/ffmpeg"
         mkdir -p "$ffmpeg_build"
         if [ ! -f "$ffmpeg_build/complete" ]; then
-            echo "Building FFmpeg 9.0.1 for $architecture"
+            ffmpeg=$(locked_package ffmpeg)
+            echo "Building $ffmpeg for $architecture"
             (
                 cd "$ffmpeg_build"
                 trap 'tail -n 50 ./*.log >&2' ERR
                 PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH= \
-                    "$sources/ffmpeg-9.0.1/configure" \
+                    "$sources/$ffmpeg/configure" \
                     --prefix="$prefix" --target-os=darwin --arch="$architecture" --enable-cross-compile \
                     --cc="$compiler" --cxx="$cxx_compiler" --sysroot="$sdk" \
                     --extra-cflags="$flags -I$prefix/include" --extra-ldflags="$flags -L$prefix/lib" \
@@ -184,5 +192,5 @@ NOTICE
 fi
 
 mkdir -p "$cache/bundle"
-ditto "$build/bundle" "$cache/bundle"
+rsync -a --delete "$build/bundle/" "$cache/bundle/"
 echo "Bundled media tools ready: $cache/bundle/ffmpeg"

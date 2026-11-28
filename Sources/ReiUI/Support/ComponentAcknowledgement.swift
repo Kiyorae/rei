@@ -70,7 +70,7 @@ struct ComponentAcknowledgement: Identifiable {
             ),
             component(
                 "pkgconf", "pkgconf", "Build tool only", "https://github.com/pkgconf/pkgconf",
-                "ISC", "pkgconf-COPYING", "https://github.com/pkgconf/pkgconf/blob/pkgconf-3.0.5/COPYING"
+                "ISC", "pkgconf-COPYING", "https://github.com/pkgconf/pkgconf/blob/HEAD/COPYING"
             ),
         ] + markdownComponents
     }
