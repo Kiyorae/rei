@@ -4,6 +4,8 @@ The client exposes operations supported by the running protocol. With no active 
 the protocol selected in settings. Changing settings during a session takes effect after
 reconnecting. Operations absent from a protocol are hidden; Rei does not invent wire extensions.
 
+The table covers OneBot and Milky. For Discord, QQ Official, and Feishu transport and REST contracts, see the [bot platform guide](bot-platforms.md).
+
 | Capability | OneBot V11 | OneBot V12 | Milky 1.3 | Client entry point |
 | --- | --- | --- | --- | --- |
 | Reply | `reply.id` | `reply.message_id`, `user_id` | `reply.message_seq` | Hover or context-menu reply; composer preview; click a reference to navigate |
@@ -51,7 +53,7 @@ SwiftData files; `ChatNavigationTests` covers drafts, identity permissions, and 
 Reactions persist with messages, with counts derived from participant sets. Repeated additions or
 removals are idempotent; removing the last participant removes the reaction. Recall preserves a
 local placeholder and clears reactions. Reply references reflect recalled or unavailable messages.
-V1 data is preserved through the V2 lightweight migration.
+Lightweight migrations preserve earlier conversations, reactions, and membership. V4 stores an optional edit timestamp and protocol-specific formatting alongside the message. Sending or editing a Feishu post commits its layout and message segments together. A message edit preserves its sequence, author, original timestamp, reply target, and reactions.
 
 Milky reply resolution requires a complete `Chat` rather than a recent-conversation cache. OneBot
 message encoders receive storage access to resolve the V12 reply sender. Callers embedding these

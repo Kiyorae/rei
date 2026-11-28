@@ -29,6 +29,9 @@ body:
         - OneBot V11
         - OneBot V12
         - Milky 1.3
+        - QQ Official Bot API
+        - Discord API v10
+        - Feishu Open Platform
         - Not protocol-specific
     validations:
       required: true

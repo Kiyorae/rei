@@ -23,7 +23,7 @@ published version and `main` receive security fixes; older releases are not main
 ## System and Scope
 
 Rei is a local macOS development tool that simulates a messaging platform for bot frameworks. It
-accepts OneBot and Milky traffic, mutates locally persisted simulated state, reads or downloads
+accepts OneBot, Milky, QQ Official, Discord, and Feishu traffic, mutates locally persisted simulated state, reads or downloads
 operator- or peer-selected attachments, emits events to connected peers and WebHook destinations,
 and displays raw protocol traffic for debugging.
 
@@ -46,7 +46,7 @@ integrity of published release artifacts.
 - The default listener address is loopback and the default access token is empty. Selecting a
   routable listener address, port forwarding, or otherwise exposing Rei beyond the local machine
   is an explicit trust-boundary change and should be paired with a strong token and trusted network.
-- Outbound WebSocket peers and Milky WebHook destinations are selected by the operator. Their
+- Outbound WebSocket peers, Milky WebHook destinations, and QQ and Feishu callbacks are selected by the operator. Their
   responses, timing, certificates, and availability remain untrusted.
 - Attachment references, JSON payloads, HTTP headers, WebSocket frames, and remote response bodies
   can be attacker-controlled whenever a peer can reach the relevant transport.
@@ -109,9 +109,9 @@ new capability, cross a configured boundary, or make the default local configura
 - Inbound protocol traffic and current reverse WebSocket connections use plaintext HTTP or
   WebSocket transport. Keep them on loopback or a trusted network; use an external authenticated,
   encrypted tunnel before crossing an untrusted network.
-- Connection settings, including the access token, are currently stored in per-user `UserDefaults`
+- Connection settings, including local bot tokens, app secrets, and callback keys, are stored in per-user `UserDefaults`
   rather than Keychain. Protect the macOS account and avoid reusing production credentials.
-- The access token is empty by default for local setup. Configure a strong token before binding to a
+- An empty token disables authentication only for the OneBot and Milky transports. The new bot API services require a local credential. Configure a strong token before binding to a
   non-loopback address or forwarding the port.
 - The raw-traffic inspector intentionally displays verbatim protocol payloads and retains up to 500
   entries in memory for the current process. Review the view before screen sharing and do not copy

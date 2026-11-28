@@ -7,8 +7,8 @@
 > the supported protocols and must not be treated as a complete protocol specification or a
 > production-parity implementation.
 
-Rei is a development tool that simulates a chat platform. It presents itself as QQ: the bot
-framework under test connects to it as if it were a real platform, while you use the app to send
+Rei is a native macOS development tool that simulates a chat platform. A bot framework connects
+to a local QQ, Discord, or Feishu endpoint while you use the app to send
 messages as any identity, create groups, and send friend requests. The framework receives the same
 events and action responses it would receive in production. No real account is required, there is no
 risk-control system to worry about, and you do not need another person to help reproduce an issue.
@@ -46,6 +46,12 @@ source commit. See [developer packaging](RELEASING.md#developer-packaging) for l
 - OneBot V11, with forward and reverse WebSocket connections
 - OneBot V12, with forward and reverse WebSocket connections
 - Milky 1.3, with its HTTP API, `/event` WebSocket, and optional WebHook event sinks
+- QQ Official Bot API, with app access tokens, a JSON gateway, and signed event callbacks
+- Discord API v10, with bot REST endpoints and a JSON gateway
+- Feishu Open Platform, with tenant access tokens, IM v1, Protobuf long connections, and event callbacks
+
+For local credentials, client configuration, supported operations, and live SDK tests, see the
+[bot platform guide](docs/bot-platforms.md).
 
 Rei is the simulated messaging platform and implements the protocol-facing endpoint. It does not
 provide a NoneBot adapter plugin. `nonebot-adapter-onebot` and `nonebot-adapter-milky` are consumers:
@@ -120,6 +126,7 @@ operations, protocol-specific behavior, persistence guarantees, and test coverag
   server are all built on Network.framework.
 - `ReiProtocol` contains the protocol-neutral translation/session boundary and `PlatformService`.
 - `ReiOneBot` and `ReiMilky` implement the protocol endpoints consumed by framework adapters.
+- `ReiBotAPI` serves the QQ Official, Discord, and Feishu APIs. Each implementation translates messages into the same store and event stream used by the workspace.
 - `ReiLogging` provides typed application diagnostics written to OSLog, rotating JSON Lines files,
   and a bounded in-memory window. Log events cannot contain access tokens, message bodies, or raw
   protocol payloads.
@@ -299,9 +306,7 @@ written to the repository.
 
 ## Dependencies
 
-Swift 包通过 MarkdownView 及其传递依赖提供 Markdown 渲染。持久化使用 SwiftData，
-界面使用 AppKit；网络、加密与文件类型识别分别使用 Network.framework、CryptoKit
-和 UniformTypeIdentifiers。
+MarkdownView renders Markdown in AppKit. SwiftData persists chat state, Network.framework serves local clients, and SwiftProtobuf encodes Feishu gateway frames. CryptoKit and CommonCrypto support signed and encrypted callbacks. Uniform Type Identifiers describe attachments.
 
 Media conversion uses the vendored SILK C decoder and a bundled FFmpeg executable built with
 LAME, OpenCORE AMR, and Speex. Versions and source checksums are pinned in
