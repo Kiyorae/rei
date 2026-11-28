@@ -3,6 +3,22 @@ set -euo pipefail
 
 repository_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cache="$repository_root/.build/media-dependencies"
+
+# Match the Makefile: when only Command Line Tools are selected, a single
+# installed Xcode is unambiguous and can be used without changing xcode-select.
+if [ -z "${DEVELOPER_DIR:-}" ] && ! xcodebuild -version >/dev/null 2>&1; then
+    xcode_count=0
+    for candidate in /Applications/Xcode*.app/Contents/Developer; do
+        [ -d "$candidate" ] || continue
+        xcode_count=$((xcode_count + 1))
+        xcode_candidate=$candidate
+    done
+    if [ "$xcode_count" -eq 1 ]; then
+        DEVELOPER_DIR=$xcode_candidate
+        export DEVELOPER_DIR
+    fi
+fi
+
 downloads="$cache/downloads"
 sources="$cache/sources"
 lock="$repository_root/script/media-dependencies.lock"

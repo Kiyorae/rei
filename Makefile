@@ -1,6 +1,15 @@
 PROJECT := Rei.xcodeproj
 SCHEME := Rei App
 
+ifeq ($(origin DEVELOPER_DIR),undefined)
+ifeq ($(shell xcode-select -p 2>/dev/null),/Library/Developer/CommandLineTools)
+LOCAL_XCODE := $(wildcard /Applications/Xcode*.app/Contents/Developer)
+ifeq ($(words $(LOCAL_XCODE)),1)
+export DEVELOPER_DIR := $(LOCAL_XCODE)
+endif
+endif
+endif
+
 BUILD_CONFIGURATION ?= Release
 BUILD_DESTINATION ?= generic/platform=macOS
 BUILD_ARCHS ?= arm64 x86_64
