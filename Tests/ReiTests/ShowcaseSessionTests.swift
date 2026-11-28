@@ -20,7 +20,7 @@ struct ShowcaseSessionTests {
         let window = NSWindow(contentViewController: sidebar)
         window.setContentSize(NSSize(width: 280, height: 700))
         window.isReleasedWhenClosed = false
-        window.orderBack(nil)
+        layoutOffscreen(window)
         defer {
             window.contentView = nil
             window.close()
@@ -43,7 +43,7 @@ struct ShowcaseSessionTests {
             }
         }
         func matchesExpectedTitles(_ titles: [String]) -> Bool {
-            titles.filter { $0 == "Akame · 展示空间" }.count == 1 && titles.filter { $0 == "Akame" }.count == 1
+            titles.filter { $0 == "Akame’s Studio" }.count == 1 && titles.filter { $0 == "Akame" }.count == 1
         }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(3))
@@ -220,7 +220,7 @@ struct ShowcaseSessionTests {
         controller.view = imageView
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
-        window.orderBack(nil)
+        layoutOffscreen(window)
         defer {
             window.contentView = nil
             window.close()
@@ -250,7 +250,7 @@ struct ShowcaseSessionTests {
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.setContentSize(CGSize(width: 1320, height: 780))
-        window.orderBack(nil)
+        layoutOffscreen(window)
         defer {
             window.contentView = nil
             window.close()
@@ -311,7 +311,7 @@ struct ShowcaseSessionTests {
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.setContentSize(CGSize(width: 1320, height: 900))
-        window.orderBack(nil)
+        layoutOffscreen(window)
         defer {
             window.contentView = nil
             window.close()
@@ -353,7 +353,7 @@ struct ShowcaseSessionTests {
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.setContentSize(CGSize(width: 1320, height: 780))
-        window.orderBack(nil)
+        layoutOffscreen(window)
         defer {
             window.contentView = nil
             window.close()

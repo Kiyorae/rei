@@ -1,6 +1,6 @@
-Rei 客户端演示
+Rei Studio Notes
 
-这份文件用于展示文件卡片、Quick Look 和另存为。
-演示包含固定群聊与私聊、引用、静态图片、旋转 GIF、音视频、合并转发、撤回和表情回应。
+Open this file in Quick Look or choose Save As to keep a copy.
+The studio and direct chat show replies, pictures, animation, audio, video, forwarded threads, recalls, and reactions.
 
-Akame.png 由用户提供，用作演示头像和图片；其他媒体由仓库中的 FFmpeg 生成脚本派生。
+The supplied Akame portrait appears in avatars and image messages. The repository's media script generates the other media assets.

@@ -55,17 +55,17 @@ public final class ShowcaseSession {
         self.media = media
         let avatar = try ShowcaseMedia.resource("Akame", extension: "png").path
         for user in [
-            User(id: Self.botID, name: "Akame", avatar: avatar, sign: "一起看看 Rei 的新消息吧。"),
+            User(id: Self.botID, name: "Akame", avatar: avatar, sign: "See what's new in Rei."),
             User(id: Self.userID, name: "Akashina"),
             User(id: Self.friendID, name: "Yuki"),
         ] { try await environment.store.save(user) }
-        try await environment.store.save(Group(id: Self.groupChat.peerID, name: "Akame · 展示空间", avatar: avatar))
+        try await environment.store.save(Group(id: Self.groupChat.peerID, name: "Akame’s Studio", avatar: avatar))
         for id in [Self.botID, Self.userID, Self.friendID] {
             try await environment.store.save(
                 GroupMember(
                     groupID: Self.groupChat.peerID, userID: id,
                     role: id == Self.userID ? .owner : id == Self.botID ? .admin : .member,
-                    title: id == Self.botID ? "向导" : ""
+                    title: id == Self.botID ? "Guide" : ""
                 ))
         }
         try await environment.store.save(Friendship(userID: Self.botID, friendID: Self.userID))
@@ -78,7 +78,9 @@ public final class ShowcaseSession {
         try await environment.platform.setPeerPin(in: Self.directChat, isPinned: true)
         try await environment.platform.postAnnouncement(
             groupID: Self.groupChat.peerID, operatorID: Self.userID,
-            content: "欢迎来到 Akame 的展示空间。消息会每四秒到达一次；可以暂停、浏览引用、播放媒体，也可以打开右栏查看群公告、共享文件和精华。", image: media.image
+            content:
+                "Welcome to the studio. A message arrives every four seconds. Pause to explore a reply, play a clip, or open Details for shared files and highlights.",
+            image: media.image
         )
         try await environment.platform.shareFile(
             in: Self.groupChat, operatorID: Self.userID, asset: media.file, name: media.file.name)
@@ -90,7 +92,7 @@ public final class ShowcaseSession {
         // Both fixed conversations are visible immediately, before playback starts.
         try await environment.platform.sendMessage(
             scene: .friend, peerID: Self.userID, senderID: Self.botID, selfID: Self.botID,
-            content: [.text("你好，我是 Akame ☀️\n等群聊展示结束，我们再在这里慢慢聊。")]
+            content: [.text("Hi, I'm Akame ☀️\nMeet me here after the group chat.")]
         )
         environment.selectChat(Self.groupChat)
         isPrepared = true
@@ -156,94 +158,115 @@ public final class ShowcaseSession {
     private func performStep(_ index: Int, in chat: Chat, media: ShowcaseMedia) async throws {
         switch index {
         case 0:
-            anchor = try await send([.text("午后好，欢迎来到 Akame 的小小展示空间 ☀️\n先从一条普通消息开始。")], in: chat, from: Self.botID)
+            anchor = try await send(
+                [.text("Good afternoon from the studio ☀️\nWhat would you like to see first?")], in: chat,
+                from: Self.botID)
         case 1:
             try await send(
-                [.reply(messageID: try reference(anchor)), .text("收到！今天想看图片、转发，还有会动的 Akame。")], in: chat,
+                [.reply(messageID: try reference(anchor)), .text("The pictures! I heard one of them moves.")], in: chat,
                 from: Self.userID)
         case 2:
             imageMessage = try await send(
-                [.text("这是今天的主角。点击图片可以查看原图。"), .image(media.image)], in: chat, from: Self.botID)
+                [.text("Here's the original. Click to take a closer look."), .image(media.image)], in: chat,
+                from: Self.botID)
         case 3:
-            imageMessage = try await send([.text("转一圈—— ☀️"), .image(media.animation)], in: chat, from: Self.friendID)
+            imageMessage = try await send(
+                [.text("One more spin ☀️"), .image(media.animation)], in: chat, from: Self.friendID)
         case 4:
             for id in [Self.botID, Self.userID, Self.friendID] {
                 try await environment.platform.react(
                     messageID: try reference(imageMessage), userID: id,
                     reaction: Reaction(kind: .emoji, value: "128155"), added: true)
             }
-            try await send([.text("三个人都给图片点了 💛，回应计数会实时更新。")], in: chat, from: Self.userID)
+            try await send([.text("Three hearts on that picture already 💛")], in: chat, from: Self.userID)
         case 5:
             try await send(
-                [.mention(userID: Self.botID), .text(" 来听一下这段轻柔的提示音。"), .record(media.audio, duration: 5)], in: chat,
+                [
+                    .mention(userID: Self.botID), .text(" listen to this little chime."),
+                    .record(media.audio, duration: 5),
+                ], in: chat,
                 from: Self.userID)
         case 6:
-            try await send([.text("同样的旋转也可以作为视频播放，支持进度和音量控制。"), .video(media.video)], in: chat, from: Self.botID)
+            try await send(
+                [.text("Here's the video. Try scrubbing through the spin."), .video(media.video)], in: chat,
+                from: Self.botID)
         case 7:
-            try await send([.text("把展示说明也放进群文件了。"), .file(media.file)], in: chat, from: Self.friendID)
+            try await send(
+                [.text("I saved the studio notes in Shared Files."), .file(media.file)], in: chat, from: Self.friendID)
         case 8:
             try await send(
                 [.forward(id: "showcase-forward-\(cycle)", nodes: media.forwardNodes)], in: chat, from: Self.botID)
         case 9:
-            recalledMessage = try await send([.text("这条消息等一会儿会被撤回，请留意占位和引用。")], in: chat, from: Self.friendID)
+            recalledMessage = try await send(
+                [.text("Watch this message. I'm about to recall it.")], in: chat, from: Self.friendID)
         case 10:
             try await send(
-                [.reply(messageID: try reference(recalledMessage)), .text("引用已经建立，撤回后也会同步更新。")], in: chat,
+                [
+                    .reply(messageID: try reference(recalledMessage)),
+                    .text("I'll keep the reply here so we can see it change."),
+                ], in: chat,
                 from: Self.userID)
         case 11:
             try await environment.platform.recallMessage(id: try reference(recalledMessage), operatorID: Self.friendID)
         case 12:
             try await environment.platform.setMessageEssence(
                 messageID: try reference(imageMessage), operatorID: Self.userID, isSet: true)
-            try await send([.text("主角图片已加入精华。可以在右栏 Highlights 中找到它。")], in: chat, from: Self.botID)
+            try await send(
+                [.text("I added the portrait to Highlights. You'll find it in Details.")], in: chat, from: Self.botID)
         case 13:
-            try await send([.mention(userID: nil), .text(" 图片、文件、引用与转发都准备好啦 ✨")], in: chat, from: Self.userID)
+            try await send(
+                [.mention(userID: nil), .text(" the pictures and files are ready ✨")], in: chat, from: Self.userID)
         case 14:
             try await send(
                 [
                     .text(
                         """
-                        ## Markdown · 舒展地阅读
+                        ## Studio notes
 
-                        **强调重点**、*轻声补充*，也可以写 `inline code`。
+                        Set a word in **bold** or *italics*, or write `inline code`.
 
-                        > 窗外的光慢慢移过桌面，新的消息落进聊天记录。
+                        > The light moved across the desk while the new messages came in.
 
-                        - [x] 原生文本选择
-                        - [x] 中英文混排 · English · 日本語 🌿
+                        - [x] Select a line of text
+                        - [x] Mix scripts: Hello · 你好 · こんにちは 🌿
 
                         ```swift
                         let message = "Hello, Rei"
                         print(message)
                         ```
 
-                        | 组件 | 状态 |
+                        | Component | Status |
                         | --- | --- |
-                        | AppKit 聊天列表 | 已就绪 |
-                        | Markdown 排版 | 已就绪 |
+                        | Chat list | Ready |
+                        | Markdown layout | Ready |
 
-                        [查看 Rei 项目](https://github.com/Kiyorae/rei)
+                        [Visit Rei on GitHub](https://github.com/Kiyorae/rei)
                         """
                     )
                 ], in: chat, from: Self.friendID)
         case 15:
             try await send(
-                [.image(media.image), .text("静态图片和动态图片也可以组合在同一条消息里。"), .image(media.animation)], in: chat,
+                [.image(media.image), .text("The still and the animation, side by side."), .image(media.animation)],
+                in: chat,
                 from: Self.botID)
         case 16:
             let sequence = try await latestSequence(in: chat)
             try await environment.platform.markRead(in: chat, through: sequence)
         case 17:
-            try await send([.text("接下来去私聊看看。手动切换会话会暂停自动演示，方便细看。")], in: chat, from: Self.botID)
+            try await send(
+                [.text("Let's switch to a direct message. Pick a conversation yourself to pause the demo.")], in: chat,
+                from: Self.botID)
         case 18:
-            anchor = try await send([.text("这里是我们的私聊。群聊会保留在左侧，随时可以回来。")], in: chat, from: Self.botID)
+            anchor = try await send(
+                [.text("Just us here. The studio is still in the sidebar.")], in: chat, from: Self.botID)
         case 19:
             try await send(
-                [.reply(messageID: try reference(anchor)), .text("喜欢这种慢慢收到消息的节奏。")], in: chat, from: Self.userID)
+                [.reply(messageID: try reference(anchor)), .text("It's good to have a quieter corner.")], in: chat,
+                from: Self.userID)
         case 20:
             try await send([.image(media.image)], in: chat, from: Self.botID)
         case 21:
-            try await send([.text("再转一圈。"), .image(media.animation)], in: chat, from: Self.userID)
+            try await send([.text("One last spin."), .image(media.animation)], in: chat, from: Self.userID)
         case 22:
             try await send([.record(media.audio, duration: 5)], in: chat, from: Self.botID)
         case 23:
@@ -254,14 +277,15 @@ public final class ShowcaseSession {
             try await send(
                 [.forward(id: "showcase-dm-forward-\(cycle)", nodes: media.forwardNodes)], in: chat, from: Self.userID)
         case 26:
-            recalledMessage = try await send([.text("私聊也支持撤回。")], in: chat, from: Self.botID)
+            recalledMessage = try await send([.text("I can recall a direct message too.")], in: chat, from: Self.botID)
         case 27:
             try await environment.platform.recallMessage(id: try reference(recalledMessage), operatorID: Self.botID)
         case 28:
             try await environment.platform.likeProfile(userID: Self.botID, operatorID: Self.userID, count: 1)
-            try await send([.text("给 Akame 点了一个资料赞 💛。下一轮会重新展示这两个会话。")], in: chat, from: Self.userID)
+            try await send([.text("A heart for Akame 💛 See you back in the studio.")], in: chat, from: Self.userID)
         default:
-            try await send([.text("准备好就再看一遍吧。也可以暂停演示，自己试试输入框和右栏工具。")], in: chat, from: Self.botID)
+            try await send(
+                [.text("Pause here to write a message, or stay for another round.")], in: chat, from: Self.botID)
         }
     }
 

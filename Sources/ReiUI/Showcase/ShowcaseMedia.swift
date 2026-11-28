@@ -36,10 +36,13 @@ struct ShowcaseMedia {
         [
             .init(
                 id: "demo-forward-original", senderID: ShowcaseSession.botID, senderName: "Akame",
-                content: [.text("把今天的素材整理到一起。"), .image(image)]),
+                content: [.text("I gathered today's pictures here."), .image(image)]),
             .init(
                 senderID: ShowcaseSession.userID, senderName: "Akashina",
-                content: [.reply(messageID: "demo-forward-original"), .text("这里的引用指向转发内部的原消息。")]),
+                content: [
+                    .reply(messageID: "demo-forward-original"),
+                    .text("This reply points back to the original picture."),
+                ]),
             .init(senderID: ShowcaseSession.friendID, senderName: "Yuki", content: [.image(animation)]),
             .init(senderID: ShowcaseSession.botID, senderName: "Akame", content: [.file(file)]),
             .init(
@@ -49,7 +52,8 @@ struct ShowcaseMedia {
                         id: "demo-forward-nested",
                         nodes: [
                             .init(
-                                senderID: ShowcaseSession.botID, senderName: "Akame", content: [.text("嵌套转发也有完整内容 ✨")])
+                                senderID: ShowcaseSession.botID, senderName: "Akame",
+                                content: [.text("A little note inside the forwarded thread ✨")])
                         ])
                 ]),
         ]
