@@ -15,36 +15,7 @@ extension PlatformService {
         operatorID: String? = nil,
         reason: DomainEvent.GroupMemberChange.Reason = .voluntary
     ) async throws -> GroupMember {
-        guard let group = try await store.group(id: groupID) else {
-            throw PlatformError.groupNotFound(groupID)
-        }
-        guard try await store.user(id: userID) != nil else {
-            throw PlatformError.userNotFound(userID)
-        }
-        if let operatorID,
-            try await store.member(groupID: groupID, userID: operatorID) == nil
-        {
-            throw PlatformError.notAMember(groupID: groupID, userID: operatorID)
-        }
-        if try await store.member(groupID: groupID, userID: userID) != nil {
-            throw PlatformError.alreadyExists("User \(userID) is already a member of group \(groupID)")
-        }
-        let count = try await store.memberCount(groupID: groupID)
-        guard count < group.maxMemberCount else {
-            throw PlatformError.notPermitted("The group has reached its member limit of \(group.maxMemberCount)")
-        }
-
-        let member = GroupMember(groupID: groupID, userID: userID)
-        try await store.save(member)
-
-        try await publishToGroupBots(
-            groupID: groupID,
-            payload: .groupMemberAdded(
-                .init(groupID: groupID, userID: userID, operatorID: operatorID ?? userID, reason: reason)
-            ),
-            origin: operatorID
-        )
-        return member
+        try await admitMember(groupID: groupID, userID: userID, operatorID: operatorID, reason: reason)
     }
 
     /// Removes a member, either by their own choice or by an administrator.
@@ -125,23 +96,8 @@ extension PlatformService {
 
     /// Mutes or unmutes everyone.
     public func setWholeMute(groupID: String, operatorID: String, muted: Bool) async throws {
-        guard var group = try await store.group(id: groupID) else {
-            throw PlatformError.groupNotFound(groupID)
-        }
-        guard let actor = try await store.member(groupID: groupID, userID: operatorID), actor.role > .member else {
-            throw PlatformError.notPermitted("Administrator privileges are required to change group-wide mute")
-        }
-
-        group.wholeMuted = muted
-        try await store.save(group)
-
-        try await publishToGroupBots(
-            groupID: groupID,
-            payload: .groupMuted(
-                .init(groupID: groupID, userID: nil, operatorID: operatorID, muted: muted)
-            ),
-            origin: operatorID
-        )
+        try await moderateGroup(
+            groupID: groupID, operatorID: operatorID, action: .wholeMute(muted ? .indefinite : .off))
     }
 
     /// Renames a group.

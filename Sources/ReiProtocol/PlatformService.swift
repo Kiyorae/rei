@@ -166,7 +166,7 @@ public actor PlatformService {
     ) async throws {
         switch scene {
         case .group:
-            guard let group = try await store.group(id: peerID) else {
+            guard try await store.group(id: peerID) != nil else {
                 throw PlatformError.groupNotFound(peerID)
             }
             guard let member = try await store.member(groupID: peerID, userID: senderID) else {
@@ -175,8 +175,10 @@ public actor PlatformService {
             if member.isMuted {
                 throw PlatformError.muted(until: member.mutedUntil ?? .now)
             }
-            // Whole-group mutes do not apply to those who can lift them.
-            if group.wholeMuted, member.role == .member {
+            // Whole-group mutes do not apply to those who can lift them. An
+            // expired timed mute is no longer in force, so ask the store for the
+            // effective policy instead of reading only the permanent flag.
+            if try await store.isGroupEffectivelyMuted(groupID: peerID), member.role == .member {
                 throw PlatformError.wholeGroupMuted(groupID: peerID)
             }
         case .friend, .temp:

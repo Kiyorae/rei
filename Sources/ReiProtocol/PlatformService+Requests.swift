@@ -65,7 +65,7 @@ extension PlatformService {
             selfID: targetBotID,
             comment: comment
         )
-        try await store.save(request)
+        try await groupPolicyResult { try await store.saveGroupAdmissionRequest(request) }
         publish(DomainEvent(selfID: targetBotID, payload: .requestReceived(request)), origin: requesterID)
         return request
     }
@@ -100,7 +100,7 @@ extension PlatformService {
             selfID: inviteeID,
             comment: comment
         )
-        try await store.save(request)
+        try await groupPolicyResult { try await store.saveGroupAdmissionRequest(request) }
         publish(DomainEvent(selfID: inviteeID, payload: .requestReceived(request)), origin: inviterID)
         return request
     }
@@ -131,15 +131,24 @@ extension PlatformService {
             throw PlatformError.notPermitted("This request has already been resolved")
         }
 
+        if approve, request.kind != .friend {
+            guard let groupID = request.groupID else {
+                throw PlatformError.invalidParameter("The group request is missing a group ID")
+            }
+            let invite = request.kind == .groupInvite
+            _ = try await admitMember(
+                groupID: groupID, userID: invite ? request.selfID : request.requesterID,
+                operatorID: invite ? request.requesterID : request.selfID, reason: invite ? .invited : .administrative,
+                approving: request.id)
+            return
+        }
+
         _ = try await store.resolve(
             requestID: request.id,
             as: approve ? .accepted : .rejected(reason: reason)
         )
 
-        guard approve else { return }
-
-        switch request.kind {
-        case .friend:
+        if approve {
             // Friendships are directional so each side keeps its own remark.
             try await store.save(
                 Friendship(userID: request.selfID, friendID: request.requesterID, remark: remark)
@@ -151,28 +160,6 @@ extension PlatformService {
                 DomainEvent(selfID: request.selfID, payload: .friendAdded(userID: request.requesterID))
             )
 
-        case .groupJoin:
-            guard let groupID = request.groupID else {
-                throw PlatformError.invalidParameter("The group join request is missing a group ID")
-            }
-            try await addMember(
-                groupID: groupID,
-                userID: request.requesterID,
-                operatorID: request.selfID,
-                reason: .administrative
-            )
-
-        case .groupInvite:
-            guard let groupID = request.groupID else {
-                throw PlatformError.invalidParameter("The group invitation is missing a group ID")
-            }
-            // The invitee joins; the inviter is the operator.
-            try await addMember(
-                groupID: groupID,
-                userID: request.selfID,
-                operatorID: request.requesterID,
-                reason: .invited
-            )
         }
     }
 
