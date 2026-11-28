@@ -3,8 +3,14 @@ import Testing
 
 @MainActor
 func nativeViewSnapshot(_ view: NSView) throws -> Data {
-    let cached = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-    view.cacheDisplay(in: view.bounds, to: cached)
+    var rendered: NSBitmapImageRep?
+    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+        if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            rendered = bitmap
+        }
+    }
+    let cached = try #require(rendered)
     let output = try #require(
         NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: cached.pixelsWide, pixelsHigh: cached.pixelsHigh,

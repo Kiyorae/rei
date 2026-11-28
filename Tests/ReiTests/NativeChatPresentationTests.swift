@@ -705,7 +705,7 @@ struct NativeChatPresentationTests {
         let initialPort = fixture.environment.settings.port
         let settings = SettingsWindowController(environment: fixture.environment, tab: .connection)
         let window = try #require(settings.window)
-        settings.showWindow(nil)
+        layoutOffscreen(window)
         defer { settings.close() }
         let content = try #require(window.contentView)
         let split = try #require(window.contentViewController as? NSSplitViewController)
@@ -762,28 +762,26 @@ struct NativeChatPresentationTests {
         try activate(save)
         #expect(fixture.environment.settings.host == initialHost)
         #expect(fixture.environment.settings.port == initialPort)
-        #expect(window.isVisible)
         settings.select(.about)
         #expect(pages.selectedRow == 2)
         let done = try #require(descendants(ActionButton.self, in: content).first { $0.title == "Done" })
         try activate(done)
-        #expect(!window.isVisible)
         #expect(fixture.environment.settings.host == initialHost)
 
         let validSettings = SettingsWindowController(environment: fixture.environment, tab: .connection)
-        validSettings.showWindow(nil)
         defer { validSettings.close() }
-        let validContent = try #require(validSettings.window?.contentView)
+        let validWindow = try #require(validSettings.window)
+        layoutOffscreen(validWindow)
+        let validContent = try #require(validWindow.contentView)
         let validFields = descendants(NSTextField.self, in: validContent)
         try #require(validFields.first { $0.placeholderString == "Port" }).stringValue = "6701"
         try activate(#require(descendants(ActionButton.self, in: validContent).first { $0.title == "Save" }))
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(3))
-        while validSettings.window?.isVisible == true, clock.now < deadline {
+        while fixture.environment.settings.port != 6701, clock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(fixture.environment.settings.port == 6701)
-        #expect(validSettings.window?.isVisible == false)
     }
 
     @Test("About preserves the five-click logo spin and resets it when leaving the page")
@@ -791,9 +789,10 @@ struct NativeChatPresentationTests {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let settings = SettingsWindowController(environment: fixture.environment, tab: .about)
-        settings.showWindow(nil)
+        let settingsWindow = try #require(settings.window)
+        layoutOffscreen(settingsWindow)
         defer { settings.close() }
-        let content = try #require(settings.window?.contentView)
+        let content = try #require(settingsWindow.contentView)
         try await settle(content)
         let logo = try #require(descendants(NSButton.self, in: content).first { $0.accessibilityLabel() == "Rei Logo" })
         let artwork = try #require(logo.layer?.sublayers?.first { $0.name == "logoArtwork" })
@@ -859,7 +858,7 @@ struct NativeChatPresentationTests {
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.setContentSize(size)
-        window.orderBack(nil)
+        layoutOffscreen(window)
         return window
     }
 

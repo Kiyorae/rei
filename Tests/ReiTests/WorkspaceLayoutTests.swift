@@ -17,7 +17,7 @@ struct WorkspaceLayoutTests {
         let window = try #require(controller.window)
         controller.workspace.inspectorItem.isCollapsed = false
         controller.workspace.eventsItem.isCollapsed = true
-        controller.showWindow(nil)
+        layoutOffscreen(window)
         defer { controller.close() }
         try await Task.sleep(for: .milliseconds(500))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -64,7 +64,7 @@ struct WorkspaceLayoutTests {
         workspace.inspectorItem.isCollapsed = false
         let eventsWereVisible = workspace.isEventsVisible
         workspace.setEventsVisible(false)
-        controller.showWindow(nil)
+        layoutOffscreen(window)
         defer {
             workspace.setEventsVisible(eventsWereVisible)
             workspace.setInspectorVisible(inspectorWasVisible)
@@ -214,7 +214,7 @@ struct WorkspaceLayoutTests {
         workspace.inspectorItem.isCollapsed = false
         workspace.eventsItem.isCollapsed = false
         window.setContentSize(NSSize(width: 1320, height: 820))
-        controller.showWindow(nil)
+        layoutOffscreen(window)
         defer {
             workspace.setEventsVisible(eventsWereVisible)
             controller.close()
@@ -253,7 +253,7 @@ struct WorkspaceLayoutTests {
 
         let settings = SettingsWindowController(environment: fixture.environment, tab: .connection)
         let settingsWindow = try #require(settings.window)
-        settings.showWindow(nil)
+        layoutOffscreen(settingsWindow)
         defer { settings.close() }
         let settingsSplit = try #require(settingsWindow.contentViewController as? NSSplitViewController)
         settingsWindow.contentView?.layoutSubtreeIfNeeded()
@@ -267,7 +267,7 @@ struct WorkspaceLayoutTests {
         let logWindow = NSWindow(contentViewController: logs)
         logWindow.isReleasedWhenClosed = false
         logWindow.setContentSize(NSSize(width: 1000, height: 700))
-        logWindow.orderBack(nil)
+        layoutOffscreen(logWindow)
         defer {
             logWindow.contentView = nil
             logWindow.close()
@@ -366,7 +366,7 @@ struct WorkspaceLayoutTests {
             workspace.inspectorItem.isCollapsed = !inspectorVisible
             if let eventsVisible { workspace.eventsItem.isCollapsed = !eventsVisible }
         }
-        window.orderBack(nil)
+        layoutOffscreen(window)
         defer {
             window.contentView = nil
             window.close()
