@@ -1,0 +1,4 @@
+nonebot2[fastapi,aiohttp]==2.5.0
+nonebot-adapter-discord==1.1.11
+nonebot-adapter-feishu==3.1.0
+nonebot-adapter-qq==1.7.4

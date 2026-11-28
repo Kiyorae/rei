@@ -49,7 +49,8 @@ let package = Package(
                 "ReiCore", "ReiTransport", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI",
                 "ReiLogging",
                 .target(name: "ReiUI"),
-            ]
+            ],
+            resources: [.copy("Resources/nonebot_echo.py")]
         ),
         .target(
             name: "CSilk",
