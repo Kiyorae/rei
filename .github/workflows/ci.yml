@@ -72,10 +72,10 @@ jobs:
 
   build:
     name: Release Build
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       BUILD_LOG: release-build.log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,6 +120,24 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  macos-27:
+    name: macOS 27 and Cross-Worktree Cache
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test on macOS 27 with real bot adapters
+        run: |
+          python3 -m venv .build/interop-env
+          .build/interop-env/bin/python -m pip install -r Tests/Interop/requirements.txt
+          REI_INTEROP_PYTHON="$PWD/.build/interop-env/bin/python" make test-cached
+      - name: Verify clean cross-worktree reuse
+        run: make cache-check
+
   result:
     name: Required Checks
     if: always()
@@ -127,6 +145,7 @@ jobs:
       - quality
       - test
       - build
+      - macos-27
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -137,9 +156,10 @@ jobs:
           QUALITY_RESULT: ${{ needs.quality.result }}
           TEST_RESULT: ${{ needs.test.result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          MACOS_27_RESULT: ${{ needs.macos-27.result }}
         run: |
           set -euo pipefail
-          for result in "$QUALITY_RESULT" "$TEST_RESULT" "$BUILD_RESULT"; do
+          for result in "$QUALITY_RESULT" "$TEST_RESULT" "$BUILD_RESULT" "$MACOS_27_RESULT"; do
             if [[ "$result" != "success" ]]; then
               echo "::error::At least one required CI layer did not succeed."
               exit 1

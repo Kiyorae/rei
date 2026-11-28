@@ -179,8 +179,8 @@ the animated GIF, sound, and video using ImageIO and the bundled FFmpeg build.
 
 ### Prerequisites
 
-- macOS 26 or later to run Rei; macOS 26.2 or later for the recommended development toolchain.
-- A full installation of Xcode 26.6 or newer with the macOS 26 SDK. Command Line Tools alone do not
+- macOS 26 or later to run Rei. For development, use a macOS version supported by your selected Xcode.
+- A full installation of Xcode 26.6 or newer with the macOS 26 or newer SDK. Command Line Tools alone do not
   include the complete SDK and Swift compiler plugins required by this project.
 - Optionally, install `xcodes` to select the repository's recommended stable Xcode version.
 

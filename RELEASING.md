@@ -91,7 +91,9 @@ after confirmation. That post-publication failure cannot retroactively prevent a
 release, so treat changes to the setting or confirmation variable as security-sensitive repository
 administration.
 
-CI and release packaging run on GitHub's stable `macos-26` image and explicitly select Xcode 26.6.
+Release packaging selects the stable Xcode 27.2 toolchain on GitHub's `xcode-27` image so distributed
+builds include the macOS 27 UI paths. The deployment target remains macOS 26, and release builds verify
+both architectures. CI also tests the baseline on `macos-26` with Xcode 26.6.
 The repository gate accepts Xcode 26.6 or newer when it provides a macOS 26 or newer SDK, so local
 Xcode 27 compatibility testing does not require a metadata change. `.xcode-version` is the
 recommended local selection, not an equality constraint. GitHub runner images still change over

@@ -6,15 +6,17 @@ Contributions are welcome through GitHub issues and pull requests.
 
 Requirements:
 
-- macOS 26.2 or later
-- Xcode 26.6 or later with the macOS 26 SDK
+- A macOS version supported by the selected Xcode
+- Xcode 26.6 or later with the macOS 26 or newer SDK
 - GNU Make, included with Xcode Command Line Tools
 
 Select a compatible full Xcode installation before building. With `xcodes` installed, run
 `xcodes select` to choose the recommended stable version from `.xcode-version`; otherwise set
 `DEVELOPER_DIR` to any Xcode 26.6-or-newer application's `Contents/Developer` directory. Command
-Line Tools alone are not sufficient. Required CI uses stable Xcode 26.6, while newer Xcode versions
-remain valid for local compatibility testing.
+Line Tools alone are not sufficient. If only Command Line Tools are selected and exactly one full
+Xcode is installed in Applications, Make uses it without changing `xcode-select`. CI retains the Xcode
+26.6 compatibility checks. The macOS 27 jobs run the native tests, live bot adapters, and cache gate,
+and build Universal 2 releases with the stable Xcode 27.2 SDK.
 
 Run the complete repository gate before opening a pull request:
 
@@ -31,13 +33,12 @@ make build
 make analyze
 ```
 
-仅验证一个测试套件时，可使用 `make test TEST_FILTER=NativeChatPresentationTests`。
-提交前仍需运行完整检查。
+Use `make test TEST_FILTER=NativeChatPresentationTests` to run one suite during development.
+Run the full gate before submitting changes. Use `make cache-check` when changing build settings.
 
-AppKit 控件测试通过 `activate(_:)` 发送真实的 target/action。不要在 SwiftPM 的异步测试进程里使用
-`performClick`：它的阻塞动画可能停止主运行循环，造成测试未完成却以 0 退出。
-鼠标反馈、玻璃材质和 Quick Look 的打开／关闭需要在 `./script/build_and_run.sh --demo --verify`
-启动的应用里验证。
+Use `activate(_:)` for target/action dispatch in AppKit control tests. The blocking animation in
+`performClick` can stop the asynchronous SwiftPM test process before it reports a result. Verify
+pointer feedback, glass materials, and Quick Look in the running app with `./script/build_and_run.sh --demo --verify`.
 
 `make test` runs the SwiftPM test target. `make build` and `make analyze` exercise the Xcode
 application target as an unsigned Universal 2 Release build. Neither command creates a
