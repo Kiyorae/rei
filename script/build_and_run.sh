@@ -25,7 +25,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && ! xcodebuild -version >/dev/null 2>&1; then
 fi
 
 make build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$(uname -m)"
-app_path="$repository_root/.build/xcode/Build/Products/Debug/Rei.app"
+app_path="${DERIVED_DATA_PATH:-$repository_root/.build/xcode}/Build/Products/Debug/Rei.app"
 
 # Ask this process to terminate normally after the new build is ready.
 if pgrep -x Rei >/dev/null; then

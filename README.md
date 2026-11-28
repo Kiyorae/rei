@@ -250,6 +250,34 @@ use the shared Xcode scheme. Local builds do not require an Apple Developer acco
 builds use the protected release workflow; see [RELEASING.md](RELEASING.md) for signing,
 notarization, packaging, and recovery details.
 
+### Cross-Worktree Compilation Cache
+
+The Make targets and Run action use `.build/xcode` inside each checkout for DerivedData. Set
+`DERIVED_DATA_PATH` to choose a different location for that checkout. Swift and Clang share Xcode's
+per-user CAS at `~/Library/Developer/Xcode/CompilationCache.noindex`. Package checkouts, build
+databases, indexes, and products stay in the individual DerivedData directories.
+
+In Xcode, the default DerivedData location includes a hash of the project path and is also unique
+per worktree. The app target reads its cache configuration from the project. Package targets use
+the IDE's defaults. `make test` uses SwiftPM's per-worktree `.build` directory. `make build` and
+`make test-cached` use `script/xcode.sh` to pass the cache configuration to the app, its package targets,
+and the package test suite. The default `make check` gate uses the cached test runner.
+`make test-cached TEST_FILTER=MediaConversionTests` runs one suite. Both scanners map
+the SDK, toolchain, project, products, intermediates, DerivedData, and physical worktree root to
+stable prefixes. The Swift package name comes from the manifest's project name so changing a checkout
+directory's name preserves the compiler inputs. Use the wrapper for custom `xcodebuild` actions.
+
+Run `make cache-check` to build the same source snapshot in two temporary detached worktrees with
+fresh DerivedData and one initially empty, shared benchmark CAS. It reports Xcode's hits divided by cacheable tasks and requires a warm hit rate
+of at least 99%. The build logs remain in `.build/cache-check.*/`. Compare runs with the same SDK,
+architecture, compiler flags, dependency pins, and sources. Changed inputs legitimately miss.
+The check then edits one fixed source literal in a third worktree. It requires a warm rebuild to
+retain at least 80% cache hits, to record at least one miss, and to contain the edited literal in
+the product's Mach-O binary. Set `CACHE_INVALIDATION_CHECK=0` to skip that pass.
+To measure the Universal 2 release configuration instead of native Debug, run
+`CACHE_CONFIGURATION=Release CACHE_ARCHS="arm64 x86_64" make cache-check`.
+Use `CACHE_PRODUCT=tests make cache-check` to include the package's test bundle in the measurement.
+
 App Sandbox is currently disabled because protocol clients may provide arbitrary local absolute
 paths for message attachments. A sandboxed app cannot read those paths without user-mediated
 authorization. Supporting Mac App Store distribution would therefore require redesigning the file

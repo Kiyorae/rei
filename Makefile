@@ -45,8 +45,12 @@ export AUTHENTICATION_KEY_ISSUER_ID
 
 check:
 	$(MAKE) quality
-	$(MAKE) test
+	$(MAKE) test-cached
 	$(MAKE) build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$$(uname -m)"
+
+.PHONY: cache-check
+cache-check: verify-xcode
+	./script/check_compile_cache.sh
 
 quality: verify-xcode format-check project-check
 
@@ -107,12 +111,11 @@ format:
 project-check:
 	plutil -lint App/Info.plist
 	plutil -lint Rei.xcodeproj/project.pbxproj
+	@xcrun python3 -c 'import json; load = lambda path: json.load(open(path))["pins"]; assert load("Package.resolved") == load("Rei.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"), "SwiftPM and Xcode dependency pins differ"'
 	@set -e; \
 	version="$$( $(MAKE) --no-print-directory release-version )"; \
 	build_number="$$( $(MAKE) --no-print-directory release-build-number )"; \
-	settings="$$(xcodebuild -showBuildSettings \
-		-project "$(PROJECT)" \
-		-scheme "$(SCHEME)" \
+	settings="$$(./script/xcode.sh -showBuildSettings \
 		-configuration Release \
 		-destination '$(BUILD_DESTINATION)' \
 		CODE_SIGNING_ALLOWED=NO)"; \
@@ -166,15 +169,21 @@ release-metadata:
 	printf 'version=%s\nbuild_number=%s\ntag=v%s\n' "$$version" "$$build_number" "$$version"
 
 show-settings: verify-xcode
-	xcodebuild -showBuildSettings \
-		-project "$(PROJECT)" \
-		-scheme "$(SCHEME)" \
+	./script/xcode.sh -showBuildSettings \
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)'
 
 test: verify-xcode
 	BUILD_ARCHS="$$(uname -m)" ./script/build_media_tools.sh
 	REI_TEST_FFMPEG="$(CURDIR)/.build/media-dependencies/bundle/ffmpeg" swift test -Xswiftc -warnings-as-errors $(if $(TEST_FILTER),--filter "$(TEST_FILTER)")
+
+.PHONY: test-cached
+test-cached: verify-xcode
+	BUILD_ARCHS="$$(uname -m)" ./script/build_media_tools.sh
+	./script/xcode.sh --package-tests test -configuration Debug \
+		-destination "platform=macOS,arch=$$(uname -m)" -parallel-testing-enabled NO \
+		REI_TEST_WARNINGS_Rei=YES 'SWIFT_TREAT_WARNINGS_AS_ERRORS=$$(REI_TEST_WARNINGS_$$(PROJECT_NAME))' \
+		$(if $(TEST_FILTER),-only-testing:"ReiTests/$(TEST_FILTER)")
 
 media-tools: verify-xcode
 	./script/build_media_tools.sh
@@ -184,12 +193,9 @@ showcase-media: media-tools
 	./script/generate_showcase_media.sh
 
 build: verify-xcode media-tools
-	xcodebuild build \
-		-project "$(PROJECT)" \
-		-scheme "$(SCHEME)" \
+	./script/xcode.sh build \
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)' \
-		-derivedDataPath "$(DERIVED_DATA_PATH)" \
 		ARCHS="$(BUILD_ARCHS)" \
 		ONLY_ACTIVE_ARCH=NO \
 		CODE_SIGNING_ALLOWED=NO
@@ -208,24 +214,18 @@ verify-universal:
 	./script/verify_media_tools.sh "$(APP_PATH)/Contents/MacOS/ffmpeg" arm64 x86_64
 
 analyze: verify-xcode
-	xcodebuild analyze \
-		-project "$(PROJECT)" \
-		-scheme "$(SCHEME)" \
+	./script/xcode.sh analyze \
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)' \
-		-derivedDataPath "$(DERIVED_DATA_PATH)" \
 		ARCHS="$(BUILD_ARCHS)" \
 		ONLY_ACTIVE_ARCH=NO \
 		CODE_SIGNING_ALLOWED=NO
 
 archive: verify-xcode media-tools
 	@set -eu; \
-	set -- xcodebuild clean archive \
-		-project "$$PROJECT" \
-		-scheme "$$SCHEME" \
+	set -- ./script/xcode.sh clean archive \
 		-configuration "$$BUILD_CONFIGURATION" \
 		-destination "$$BUILD_DESTINATION" \
-		-derivedDataPath "$$DERIVED_DATA_PATH" \
 		-archivePath "$$ARCHIVE_PATH" \
 		"ARCHS=$$BUILD_ARCHS" \
 		ONLY_ACTIVE_ARCH=NO; \

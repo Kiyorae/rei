@@ -1,3 +1,9 @@
+#include "CompilationCache.xcconfig"
+REI_WORKTREE_ROOT = $(SRCROOT)
+REI_DEFAULT_DERIVED_DATA = $(BUILD_DIR)/../..
+REI_DERIVED_DATA = $(REI_DEFAULT_DERIVED_DATA:standardizepath)
+REI_CAS_PATH = $(HOME)/Library/Developer/Xcode/CompilationCache.noindex
+
 // Release metadata shared by every application configuration.
 CURRENT_PROJECT_VERSION = 1
 MARKETING_VERSION = 0.1.0
