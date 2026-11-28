@@ -25,6 +25,9 @@ public final class HTTPWebSocketConnection: @unchecked Sendable {
     private var fragmentedPayload = Data()
     private var frameContinuation: AsyncStream<WebSocketFrame>.Continuation?
     private var isClosed = false
+    private var receivedCloseCode: UInt16?
+
+    public var peerCloseCode: UInt16? { lock.withLock { receivedCloseCode } }
 
     public let frames: AsyncStream<WebSocketFrame>
 
@@ -184,6 +187,11 @@ public final class HTTPWebSocketConnection: @unchecked Sendable {
             switch frame.opcode {
             case 0x8:
                 try Self.validateClosePayload(frame.payload)
+                if frame.payload.count >= 2 {
+                    let code =
+                        UInt16(Self.byte(in: frame.payload, at: 0)) << 8 | UInt16(Self.byte(in: frame.payload, at: 1))
+                    lock.withLock { receivedCloseCode = code }
+                }
                 close(with: Self.serialize(opcode: 0x8, payload: frame.payload))
             case 0x9:
                 sendControl(opcode: 0xA, payload: frame.payload)
