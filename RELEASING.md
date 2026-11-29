@@ -53,8 +53,9 @@ deletions. Tag creation must remain available to `github-actions[bot]`; the auto
 permission to move or delete a tag.
 
 Protect `main` with pull requests and require the single `Required Checks` status from `CI`. That
-aggregate job fails unless formatting/project validation, SwiftPM tests, and the release build all
-succeed, so the branch rule does not need to track each internal job name separately.
+aggregate job fails unless formatting/project validation, SwiftPM tests, the Universal 2 release
+build, and the macOS 27 adapter/cache gate all succeed, so the branch rule does not need to track
+each internal job name separately.
 
 Create a protected GitHub environment named `release`. Restrict its deployment branch to `main`;
 requiring a maintainer review and preventing self-review are strongly recommended. Configure these
