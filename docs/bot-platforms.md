@@ -38,7 +38,7 @@ Feishu does not model provider-specific history-before-joining visibility. Histo
 
 ## Testing
 
-`make test TEST_FILTER=BotAPIContractTests` exercises local HTTP and WebSocket contracts on ephemeral loopback ports. To also run the real NoneBot adapters, create an isolated Python environment and set `REI_INTEROP_PYTHON` to its absolute interpreter path.
+`make test-cached TEST_FILTER=BotAPIContractTests` (or `make test TEST_FILTER=...`) exercises local HTTP and WebSocket contracts on ephemeral loopback ports, alongside `DiscordCommandTests`, `FeishuExtendedTests`, `QQOfficialExtendedTests`, `BotUploadTests`, and `GatewayLifecycleTests`. To also run the real NoneBot adapters, create an isolated Python environment and set `REI_INTEROP_PYTHON` to its absolute interpreter path.
 
 ```sh
 uv venv --python 3.13 .build/interop-env

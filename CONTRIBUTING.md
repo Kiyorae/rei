@@ -64,8 +64,10 @@ Apply repository formatting with `make format`, then rerun the complete gate.
   message data.
 - Update README, release, or security documentation when requirements or trust boundaries change.
 
-Live Milky interoperability tests remain opt-in. Follow the environment-variable instructions in
-README and never commit those runtime values.
+Isolated Python adapter tests (`REI_INTEROP_PYTHON` with `Tests/Interop/requirements.txt`) and live
+Milky interoperability tests (`REI_LIVE_MILKY_*`) are opt-in locally. Follow the instructions in
+[README.md](README.md#testing) and [docs/bot-platforms.md](docs/bot-platforms.md#testing), and never
+commit runtime credentials.
 
 ## Pull Requests
 

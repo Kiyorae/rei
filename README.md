@@ -341,10 +341,23 @@ conversion tests, treat warnings as errors, and accept `TEST_FILTER=<SuiteOrTest
 without producing an `.app` bundle. Ensure that `xcode-select` or `DEVELOPER_DIR` points to a full
 Xcode installation before running them.
 
-Live interoperability tests against a real `nonebot-adapter-milky` process are disabled by
-default. Enable them by setting `REI_LIVE_MILKY_API_PORT`, `REI_LIVE_MILKY_TOKEN`, and
-`REI_LIVE_MILKY_SELF_ID`. WebHook scenarios also require `REI_LIVE_MILKY_WEBHOOK_URL`;
-WebSocket scenarios require `REI_LIVE_MILKY_EXPECT_WEBSOCKET=1`. These runtime values are never
+To exercise live Python SDK interoperability against `nonebot-adapter-qq`,
+`nonebot-adapter-discord`, and `nonebot-adapter-feishu`, install
+[`Tests/Interop/requirements.txt`](Tests/Interop/requirements.txt) into an isolated virtual
+environment and set `REI_INTEROP_PYTHON`:
+
+```sh
+python3 -m venv .build/interop-env
+.build/interop-env/bin/python -m pip install -r Tests/Interop/requirements.txt
+REI_INTEROP_PYTHON="$PWD/.build/interop-env/bin/python" make test-cached TEST_FILTER=BotAPIContractTests
+```
+
+See the [bot platform guide](docs/bot-platforms.md#testing) for additional adapter test filters.
+
+Live interoperability tests against an external `nonebot-adapter-milky` process are also opt-in.
+Enable them by setting `REI_LIVE_MILKY_API_PORT`, `REI_LIVE_MILKY_TOKEN`, and
+`REI_LIVE_MILKY_SELF_ID`. WebHook scenarios additionally require `REI_LIVE_MILKY_WEBHOOK_URL`;
+WebSocket scenarios require `REI_LIVE_MILKY_EXPECT_WEBSOCKET=1`. None of these runtime values are
 written to the repository.
 
 ## Dependencies
