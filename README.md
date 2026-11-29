@@ -288,24 +288,33 @@ transfer contract rather than merely enabling the sandbox.
 
 ## Quality Checks
 
-The repository uses `swift format` from the selected Xcode toolchain. Its complete rule set is
+The repository uses `swift-format` from the selected Xcode toolchain. Its complete rule set is
 checked into `.swift-format`. Run the unified quality gate from the repository root:
 
 ```sh
 ./script/check.sh
 ```
 
-The script runs strict formatting checks, the SwiftPM test suite with warnings treated as errors,
-and a complete macOS application build with warnings treated as errors. It stops at the first
-failure.
+The script invokes `make check`, which runs:
 
-The same layers can be run independently through the repository Makefile:
+1. `make quality` — verifies the Xcode and macOS SDK versions, lints Swift formatting, validates
+   `App/Info.plist` and `Rei.xcodeproj/project.pbxproj`, checks SwiftPM and Xcode `Package.resolved`
+   pin parity, and verifies `MARKETING_VERSION` parity across `Configuration/Shared.xcconfig`,
+   OneBot, and Milky.
+2. `make test-cached` — runs the package test suite through Xcode's shared compilation cache with
+   warnings treated as errors.
+3. `make build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$(uname -m)"` — builds the host-architecture
+   Debug `.app` bundle with warnings treated as errors.
+
+It stops at the first failure. Individual validation targets can also be run directly:
 
 ```sh
 make quality
+make test-cached
 make test
 make build
 make analyze
+make cache-check
 ```
 
 To apply formatting changes, run:

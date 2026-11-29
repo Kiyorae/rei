@@ -24,10 +24,12 @@ Run the complete repository gate before opening a pull request:
 ./script/check.sh
 ```
 
-The same checks are available separately when iterating on one layer:
+`./script/check.sh` runs `make quality`, `make test-cached`, and a host-architecture Debug
+application build with warnings treated as errors. Individual layers are also available directly:
 
 ```sh
 make quality
+make test-cached
 make test
 make build
 make analyze
