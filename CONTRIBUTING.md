@@ -35,16 +35,20 @@ make build
 make analyze
 ```
 
-Use `make test TEST_FILTER=NativeChatPresentationTests` to run one suite during development.
-Run the full gate before submitting changes. Use `make cache-check` when changing build settings.
+Use `make test-cached TEST_FILTER=NativeChatPresentationTests` (or `make test TEST_FILTER=...`) to
+run one suite during development. Run the full gate before submitting changes. Use
+`make cache-check` when changing build or compiler-cache settings.
 
 Use `activate(_:)` for target/action dispatch in AppKit control tests. The blocking animation in
-`performClick` can stop the asynchronous SwiftPM test process before it reports a result. Verify
-pointer feedback, glass materials, and Quick Look in the running app with `./script/build_and_run.sh --demo --verify`.
+`performClick` can stop the asynchronous test runner before it reports a result. Verify pointer
+feedback, glass materials, and Quick Look in the running app with
+`./script/build_and_run.sh --demo --verify`.
 
-`make test` runs the SwiftPM test target. `make build` and `make analyze` exercise the Xcode
-application target as an unsigned Universal 2 Release build. Neither command creates a
-distribution-ready application.
+`make test-cached` runs `ReiTests` through `Configuration/PackageTests.xcworkspace` with the shared
+compilation cache; `make test` runs `swift test` directly. `make build` and `make analyze` exercise
+the Xcode application target as an unsigned Universal 2 Release build, and `make package-developer`
+writes an ad-hoc signed developer archive under `.build/developer`. None of these local targets
+creates a Developer ID-signed distribution release.
 
 Apply repository formatting with `make format`, then rerun the complete gate.
 

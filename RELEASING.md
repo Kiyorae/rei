@@ -146,9 +146,9 @@ and DMG artifacts. Verification checks architectures, encoders, licenses, and `o
 non-system dynamic library dependencies fail packaging. The separately compiled SILK SDK's license
 and provenance notice are included in `Contents/Resources/SILK`.
 
-`make test` builds for the host architecture and supplies that executable to conversion integration
-tests through `REI_TEST_FFMPEG`. Protocol tests must not implicitly use another FFmpeg from
-`/opt/homebrew/bin` or `PATH`.
+`make test` and `make test-cached` build for the host architecture and supply that executable to
+conversion integration tests through `REI_TEST_FFMPEG`. Protocol tests must not implicitly use
+another FFmpeg from `/opt/homebrew/bin` or `PATH`.
 
 ### Downloads
 

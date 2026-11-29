@@ -329,13 +329,17 @@ The command lists source roots explicitly to avoid generated files under `.build
 ## Testing
 
 ```sh
+make test-cached
 make test
 ```
 
-The test suite lives in SwiftPM to preserve white-box access to package internals. `make test`
-first builds the host-architecture media tools, then runs `swift test` with warnings treated as
-errors and `REI_TEST_FFMPEG` pointing to the prepared executable. It does not produce an `.app` bundle. Ensure that
-`xcode-select` or `DEVELOPER_DIR` points to the full Xcode installation before running it.
+The test suite lives in SwiftPM (`Tests/ReiTests`) to preserve white-box access to package
+internals. `make test-cached` runs `ReiTests` through `Configuration/PackageTests.xcworkspace` so
+test builds share Xcode's compilation cache across worktrees; `make test` runs `swift test`
+directly. Both targets prepare the host-architecture media tools first, supply `REI_TEST_FFMPEG` to
+conversion tests, treat warnings as errors, and accept `TEST_FILTER=<SuiteOrTest>` to run a subset
+without producing an `.app` bundle. Ensure that `xcode-select` or `DEVELOPER_DIR` points to a full
+Xcode installation before running them.
 
 Live interoperability tests against a real `nonebot-adapter-milky` process are disabled by
 default. Enable them by setting `REI_LIVE_MILKY_API_PORT`, `REI_LIVE_MILKY_TOKEN`, and
