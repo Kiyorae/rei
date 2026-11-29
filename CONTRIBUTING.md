@@ -51,7 +51,8 @@ Apply repository formatting with `make format`, then rerun the complete gate.
 - Write documentation, code comments, identifiers, and commit messages in English.
 - Preserve the boundary between `ReiCore`, transports, protocol implementations, and UI code.
 - Add regression tests for fixes and tests for new protocol behavior.
-- Keep OneBot and Milky wire behavior compatible with their documented protocol versions.
+- Keep OneBot, Milky, QQ Official, Discord v10, and Feishu Open Platform wire behavior compatible
+  with their documented protocol contracts.
 - Avoid unrelated formatting and generated Xcode user-state changes.
 - Never commit access tokens, signing certificates, private keys, provisioning profiles, or real
   message data.

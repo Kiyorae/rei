@@ -7,8 +7,8 @@ architecture, selected protocol and transport, peer framework version, and repro
 Before attaching exported logs or screenshots, remove access tokens, message content, raw protocol
 payloads, local file paths, and personal data.
 
-Questions or defects specific to a NoneBot adapter belong in that adapter's repository. Problems in
-the original Vue/Tauri implementation belong upstream; see the
+Questions or defects specific to a NoneBot adapter or external bot SDK belong in that project's
+repository. Problems in the original Vue/Tauri implementation belong upstream; see the
 [project provenance](README.md#project-provenance) for its repository.
 
 Report vulnerabilities privately according to [SECURITY.md](SECURITY.md).

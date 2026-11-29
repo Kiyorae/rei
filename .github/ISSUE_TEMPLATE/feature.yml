@@ -21,7 +21,7 @@ body:
     id: protocol-impact
     attributes:
       label: Protocol impact
-      description: Note any OneBot or Milky compatibility implications.
+      description: Note any OneBot, Milky, QQ Official, Discord, or Feishu compatibility implications.
   - type: textarea
     id: alternatives
     attributes:

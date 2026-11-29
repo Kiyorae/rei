@@ -143,5 +143,6 @@ Additional protocol references: [Milky system APIs](https://milky.ntqqrev.org/ap
 
 Rei does not introduce nonstandard OneBot reaction extensions. Unlisted operations such as V11
 anonymous administration, and V12 Guild/Channel capabilities outside the current QQ conversation
-model, must not be assumed implemented. Interactions such as Discord message editing and threads
-are not mapped onto events absent from these protocols.
+model, must not be assumed implemented. Provider-specific capabilities—such as Discord slash
+commands, Discord and Feishu message edits, and Feishu topic threads—are served on their respective
+Bot API endpoints and are not projected onto OneBot or Milky events.

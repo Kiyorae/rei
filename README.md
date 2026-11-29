@@ -53,11 +53,14 @@ source commit. See [developer packaging](RELEASING.md#developer-packaging) for l
 For local credentials, client configuration, supported operations, and live SDK tests, see the
 [bot platform guide](docs/bot-platforms.md).
 
-Rei is the simulated messaging platform and implements the protocol-facing endpoint. It does not
-provide a NoneBot adapter plugin. `nonebot-adapter-onebot` and `nonebot-adapter-milky` are consumers:
-they call Rei's protocol endpoints and receive the events Rei produces. OneBot dispatches by
-the `action` field over a persistent connection, while Milky dispatches API calls by URL path over
-HTTP. All simulated state remains in Rei.
+Rei is the simulated messaging platform and implements the protocol-facing endpoint; it does not
+provide a NoneBot adapter plugin. External adapters and SDKs—such as `nonebot-adapter-onebot`,
+`nonebot-adapter-milky`, `nonebot-adapter-qq`, `nonebot-adapter-discord`, and
+`nonebot-adapter-feishu`—are consumers that call Rei's endpoints and receive the events Rei
+produces. OneBot dispatches by the `action` field over a persistent WebSocket, Milky dispatches API
+calls by URL path over HTTP alongside `/event`, and the QQ Official, Discord, and Feishu services
+expose provider-compatible REST routes with gateway sockets or HTTP callbacks. All simulated state
+remains in Rei.
 
 ## Connecting NoneBot
 
