@@ -133,8 +133,8 @@ operations, protocol-specific behavior, persistence guarantees, and test coverag
 - `ReiLogging` provides typed application diagnostics written to OSLog, rotating JSON Lines files,
   and a bounded in-memory window. Log events cannot contain access tokens, message bodies, or raw
   protocol payloads.
-- `ReiUI` provides the AppKit interface, including a dedicated application log
-  console. Raw protocol traffic remains available in a separate inspector.
+- `ReiUI` provides the AppKit interface, including a standalone application log console and a
+  collapsible **Raw Events** panel for wire traffic.
 - `App/ReiApplication.swift` starts the native application. `ReiApplicationDelegate` in `ReiUI` manages its lifecycle, windows, and menus.
 
 The key invariant lives in `PlatformService`: every state change passes through it, whether it was
@@ -374,15 +374,20 @@ installation is required. See [bundled media tools](RELEASING.md#bundled-media-t
 ## Native Chat and Markdown
 
 An AppKit table reuses message rows and preserves the reading position. The split-view workspace
-keeps conversations, the transcript, and details independently resizable. Messages support headings,
-lists, quotes, links, highlighted code, tables, and math. Copy Text and the protocol APIs preserve
-the original Markdown. Images, audio, video, and files use Rei's native attachment views.
+keeps the conversation sidebar, transcript, collapsible **Conversation Details** inspector (`⌥⌘I`),
+and bottom **Raw Events** panel independently resizable. Messages support headings, lists, quotes,
+links, highlighted code, tables, and math. Copy Text and the protocol APIs preserve the original
+Markdown. Images, animated GIFs, audio, video, and files use Rei's native attachment views.
 
-New messages, sends, reactions, and panel transitions respect Reduce Motion. Historical messages
-appear in place. Jump to Latest returns to live messages when you finish reading older ones.
+Operators can edit their own text messages in Discord and Feishu conversations, invoke registered
+Discord slash commands (`/name`), and reply within Feishu topic threads. New messages, sends,
+reactions, and panel transitions respect Reduce Motion. Historical messages appear in place, and
+Jump to Latest returns to live messages when you finish reading older ones.
 
-SwiftPM and Xcode record the exact dependency revisions in their lockfiles. The About window
-includes the bundled licenses. See the [native workspace guide](docs/ui-modernization.md).
+SwiftPM and Xcode record the exact dependency revisions in their lockfiles. **Rei > About Rei**
+lists bundled component licenses and opens the local data directory. See the
+[native workspace guide](docs/ui-modernization.md) and
+[client capabilities](docs/client-capabilities.md).
 
 ## License
 

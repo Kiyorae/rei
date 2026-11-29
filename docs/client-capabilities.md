@@ -91,26 +91,32 @@ all optional interfaces in the three protocols.
 
 ## Workspace and Conversation Tools
 
-The main window has navigation on the left, chat in the center, and an inspector on the right.
-The sidebar places creation and search controls at the top, with connection status, settings, and
-the current speaking identity at the bottom. The inspector switches between **Conversation** and
-**Events**, can be collapsed or resized, and has a draggable divider between event lists and JSON
-details.
+The main window places the conversation sidebar on the left, the transcript in the center, a
+collapsible **Conversation Details** inspector (`⌥⌘I`, collapsed by default) on the right, and a
+collapsible **Raw Events** panel below the transcript and inspector. The sidebar keeps creation and
+search controls at the top, with connection status, settings, and the active speaking identity at
+the bottom. Raw Events preserves its direction filter (`All`, `Received`, `Sent`), search query,
+Clear View marker, and selection when closed, and separates the event list from JSON payload details
+with a draggable divider.
 
 Conversation tools include Overview, Members, Files, Announcements, Highlights, and Settings,
 filtered by protocol and conversation type. Members, profiles, and shared content are managed in
 the inspector; creation and request submission use separate editing sheets. V11 exposes supported
 upload notifications and profile likes. V12 retains basic profiles and member lists while hiding
-undefined management operations. Changing conversations recreates editing state; changing protocols
-returns unavailable sections to Overview. Drafts remain separate per conversation and speaking identity.
+undefined management operations. Milky, Discord, and Feishu group conversations enable message
+reactions, and Discord and Feishu conversations offer **Edit Message** in the context menu for the
+active identity's text messages. Changing conversations recreates editing state; changing protocols
+returns unavailable sections to Overview. Drafts remain separate per conversation and speaking
+identity.
 
-System sidebar materials span the full height of both auxiliary columns. The floating composer,
-send button, conversation tools, and event filters use Liquid Glass. macOS handles light/dark
-appearance and window activation. The composer places text above attachment and send controls to
-preserve editing space.
+Full-height system materials back the sidebar and details inspector, while macOS handles light/dark
+appearance and window activation. The floating composer places reply quotes, mention and attachment
+chips, the scrollable Markdown editor, and the action bar (`+` attach, `@` mention, status, and
+send) inside a single glass surface—interactive on macOS 27 and compatible with macOS 26.
 
-`WorkspaceLayoutTests` checks protocol-specific sections and renders populated 320-point tool
-panels and 980/1320-point windows in light and dark appearances.
+`WorkspaceLayoutTests` and `NativeChatPresentationTests` check protocol-specific sections,
+inspector and Raw Events restoration, and populated 320-point tool panels and 980/1320-point
+windows in light and dark appearances.
 
 ## File and Account State
 
