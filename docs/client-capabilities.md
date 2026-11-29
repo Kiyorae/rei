@@ -44,16 +44,23 @@ constraints, not protocol requirements.
 - [Discord replies](https://support.discord.com/hc/en-us/articles/360057382374-Replies-FAQ) are an
   interaction reference only, not a protocol authority.
 
-`MessageProtocolContractTests` covers protocol input and output; `MessageInteractionTests` covers
-platform state and events; `ReactionMigrationTests` verifies migration and reopening from real V1
-SwiftData files; `ChatNavigationTests` covers drafts, identity permissions, and protocol capabilities.
+`MessageProtocolContractTests` and `BotAPIContractTests` cover protocol input, output, gateways,
+and callbacks; `MessageInteractionTests` covers platform state and events; `ReactionMigrationTests`
+and `StoreTests` verify V1 through V5 SwiftData migrations and persistence invariants;
+`ChatNavigationTests` and `NativeSettingsPresentationTests` cover drafts, identity permissions, and
+protocol capabilities.
 
 ## State and Compatibility
 
 Reactions persist with messages, with counts derived from participant sets. Repeated additions or
 removals are idempotent; removing the last participant removes the reaction. Recall preserves a
 local placeholder and clears reactions. Reply references reflect recalled or unavailable messages.
-Lightweight migrations preserve earlier conversations, reactions, and membership. V4 stores an optional edit timestamp and protocol-specific formatting alongside the message. Sending or editing a Feishu post commits its layout and message segments together. A message edit preserves its sequence, author, original timestamp, reply target, and reactions.
+Lightweight migrations preserve earlier conversations, reactions, and membership through V5. V4
+stores an optional edit timestamp and protocol-specific formatting alongside the message; V5 adds
+`GroupModerationRecord` (timed and indefinite group-wide mutes, member mutes, and blacklists) and an
+indexed `threadRoot` attribute on `MessageRecord` for Feishu topic threads. Sending or editing a
+Feishu post commits its layout and message segments together. A message edit preserves its sequence,
+author, original timestamp, reply target, thread root, and reactions.
 
 Milky reply resolution requires a complete `Chat` rather than a recent-conversation cache. OneBot
 message encoders receive storage access to resolve the V12 reply sender. Callers embedding these
@@ -80,7 +87,7 @@ all optional interfaces in the three protocols.
 | Group management and request UI | Group names, member cards, titles, friend/join requests, and bot invitations; visibility follows permissions and protocol capabilities | `ConversationManagementTests` |
 | Media UI | Audio/video playback, progress and volume, full-size images, Quick Look and Save As; all forward nodes expand with isolated reply scopes | `AttachmentPresentationTests`, `AttachmentLayoutTests`, `MediaConversionTests` |
 | Resource delivery | HTTP serves actual bytes; short-lived signatures bind file ID, name, and expiry without using API tokens as download credentials | `ProtocolResourceTests` |
-| Persistence and concurrency | V1 → V2 → V3 migrations, reopening persisted state, concurrent rename/download updates, no resurrection after deletion, and rejection of stale read positions or highlights | `ReactionMigrationTests`, `ConversationFeaturePersistenceTests`, `MilkyFileContractTests` |
+| Persistence and concurrency | V1 → V2 → V3 → V4 → V5 migrations, reopening persisted state, timed mutes and blacklists, thread-root indexing, concurrent rename/download updates, no resurrection after deletion, and rejection of stale read positions or highlights | `ReactionMigrationTests`, `StoreTests`, `ConversationFeaturePersistenceTests`, `MilkyFileContractTests` |
 
 ## Workspace and Conversation Tools
 
