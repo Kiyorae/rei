@@ -111,7 +111,7 @@ new capability, cross a configured boundary, or make the default local configura
   encrypted tunnel before crossing an untrusted network.
 - Connection settings, including local bot tokens, app secrets, and callback keys, are stored in per-user `UserDefaults`
   rather than Keychain. Protect the macOS account and avoid reusing production credentials.
-- An empty token disables authentication only for the OneBot and Milky transports. The new bot API services require a local credential. Configure a strong token before binding to a
+- An empty token disables authentication only for the OneBot and Milky transports. The QQ Official, Discord, and Feishu bot API services require a local credential. Configure a strong token before binding to a
   non-loopback address or forwarding the port.
 - The raw-traffic inspector intentionally displays verbatim protocol payloads and retains up to 500
   entries in memory for the current process. Review the view before screen sharing and do not copy
