@@ -13,10 +13,17 @@ and inspect the events your bot receives.
 
 [Download for macOS 26+](https://github.com/Kiyorae/rei/releases) · [Connect NoneBot](docs/nonebot.md) · [Build from source](docs/development.md)
 
+<p align="center">
+  <a href="docs/screenshots/group-chat.png"><img src="docs/screenshots/group-chat.png" width="76%" alt="Group chat with replies, an image, and conversation details"></a>
+  <br>
+  <a href="docs/screenshots/raw-events.png"><img src="docs/screenshots/raw-events.png" width="37%" alt="Raw Events showing Milky traffic below the conversation"></a>
+  <a href="docs/screenshots/markdown.png"><img src="docs/screenshots/markdown.png" width="37%" alt="Markdown with a checklist, Swift code, and a table"></a>
+</p>
+
 ## Quick start
 
 **Try the demo** from a source checkout with Xcode 26.6 or later. It runs an embedded bot
-client with isolated sample data.
+client with isolated sample data. The screenshots include extra groups.
 
 ```sh
 ./script/build_and_run.sh --demo
