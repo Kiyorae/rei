@@ -41,81 +41,9 @@ to download Actions artifacts. If macOS blocks the app, attempt to open it once,
 **System Settings > Privacy & Security > Open Anyway** for this app only, after checking the
 source commit. See [developer packaging](RELEASING.md#developer-packaging) for local builds.
 
-## Supported Protocols
-
-- OneBot V11, with forward and reverse WebSocket connections
-- OneBot V12, with forward and reverse WebSocket connections
-- Milky 1.3, with its HTTP API, `/event` WebSocket, and optional WebHook event sinks
-- QQ Official Bot API, with app access tokens, a JSON gateway, and signed event callbacks
-- Discord API v10, with bot REST endpoints and a JSON gateway
-- Feishu Open Platform, with tenant access tokens, IM v1, Protobuf long connections, and event callbacks
-
-For local credentials, client configuration, supported operations, and live SDK tests, see the
-[bot platform guide](docs/bot-platforms.md).
-
-Rei is the simulated messaging platform and implements the protocol-facing endpoint; it does not
-provide a NoneBot adapter plugin. External adapters and SDKs—such as `nonebot-adapter-onebot`,
-`nonebot-adapter-milky`, `nonebot-adapter-qq`, `nonebot-adapter-discord`, and
-`nonebot-adapter-feishu`—are consumers that call Rei's endpoints and receive the events Rei
-produces. OneBot dispatches by the `action` field over a persistent WebSocket, Milky dispatches API
-calls by URL path over HTTP alongside `/event`, and the QQ Official, Discord, and Feishu services
-expose provider-compatible REST routes with gateway sockets or HTTP callbacks. All simulated state
-remains in Rei.
-
 ## Connecting NoneBot
 
-OneBot defines forward and reverse connections from the perspective of the **protocol
-implementation**. Rei is the protocol implementation here:
-
-| Mode | Rei role | NoneBot role and configuration |
-| --- | --- | --- |
-| Forward WebSocket | Server; waits for a connection | Use a `WebSocketClient` driver. Point V11 `ONEBOT_WS_URLS` or V12 `ONEBOT_V12_WS_URLS` at Rei. |
-| Reverse WebSocket (recommended) | Client; initiates the connection | V11 uses `ReverseDriver`; V12 uses an ASGI driver such as `DRIVER=~fastapi`. Rei connects to NoneBot's listening address. |
-
-For a reverse connection, select **WebSocket Client (Reverse Connection)** in Rei and enter
-NoneBot's `HOST`, `PORT`, and the appropriate path:
-
-- OneBot V11: `/onebot/v11/ws`
-- OneBot V12: `/onebot/v12/ws`
-
-For example, if NoneBot listens on `127.0.0.1:8080`, the full V12 address is
-`ws://127.0.0.1:8080/onebot/v12/ws`. If NoneBot has an Access Token configured, enter the same value
-in Rei. When the two processes run in different containers, virtual machines, or hosts, do not
-use `127.0.0.1` to address the other process. Use a service name or address that Rei can actually
-reach. See the [NoneBot OneBot connection guide](https://onebot.adapters.nonebot.dev/docs/guide/setup/)
-for the complete configuration.
-
-### Milky
-
-Milky is one protocol service rather than a choice between mutually exclusive connection modes.
-Starting it always exposes these endpoints on Rei's configured `host:port`:
-
-- `http://host:port/api/<action>`: API called by consumers
-- `ws://host:port/event`: event stream consumed over WebSocket
-
-NoneBot's `nonebot-adapter-milky` can consume `/event` with `MILKY_CLIENTS`. For example, if Rei
-listens on `127.0.0.1:5700`:
-
-```dotenv
-DRIVER=~aiohttp+~fastapi
-MILKY_CLIENTS='[{"host":"127.0.0.1","port":"5700","access_token":"the same Token as Rei","secure":false}]'
-```
-
-WebHooks are optional additional event sinks; adding one does not disable `/event`. To exercise
-NoneBot's `MILKY_WEBHOOK` consumer, add `http://127.0.0.1:8080/milky/` under Rei's **Event
-WebHooks**, then configure NoneBot with:
-
-```dotenv
-DRIVER=~aiohttp+~fastapi
-MILKY_WEBHOOK='{"host":"127.0.0.1","port":"5700","access_token":"the same Token as Rei","secure":false}'
-```
-
-The `MILKY_WEBHOOK` host and port point back to Rei's API listener; they are not NoneBot's own
-listening address. The configured token is used for API requests, `/event` connections, and WebHook
-delivery. Rei can serve `MILKY_CLIENTS` consumers and any number of WebHook destinations at the
-same time. A consumer attached through both routes receives the same event twice, so that topology
-should be intentional. The app reports **Serving** as soon as the API and event service is ready; it
-does not wait for a consumer to connect before allowing simulated messages.
+See the [NoneBot guide](docs/nonebot.md) for supported protocols and adapter configuration.
 
 ## Architecture
 
