@@ -144,3 +144,9 @@ iOSInjectionProject/
 
 # Repository-specific generated SwiftPM/Xcode state
 /.swiftpm/xcode/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
