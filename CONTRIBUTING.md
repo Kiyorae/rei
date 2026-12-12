@@ -66,7 +66,7 @@ Apply repository formatting with `make format`, then rerun the complete gate.
 
 Isolated Python adapter tests (`REI_INTEROP_PYTHON` with `Tests/Interop/requirements.txt`) and live
 Milky interoperability tests (`REI_LIVE_MILKY_*`) are opt-in locally. Follow the instructions in
-[README.md](README.md#testing) and [docs/bot-platforms.md](docs/bot-platforms.md#testing), and never
+[the development guide](docs/development.md#testing) and [docs/bot-platforms.md](docs/bot-platforms.md#testing), and never
 commit runtime credentials.
 
 ## Pull Requests
