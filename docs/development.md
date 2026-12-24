@@ -12,8 +12,8 @@
 Demo mode uses an isolated in-memory database, preferences, and media cache with one group chat
 and one private conversation. It simulates a message or state change every four seconds and
 repeats the sequence after approximately two minutes. Switching conversations or scrolling manually
-pauses playback; the **Demo** menu controls playback and automatic scrolling. The demo never opens
-the normal chat database and does not require an external bot.
+pauses playback. Use the **Simulation** menu to resume playback or toggle **Auto-follow**.
+The demo never opens the normal chat database and does not require an external bot.
 
 An embedded Milky client connects to a local service on an automatically assigned `127.0.0.1`
 port using a token generated for each connection. The sidebar reports the actual `get_login_info`
@@ -221,9 +221,9 @@ installation is required. See [bundled media tools](../RELEASING.md#bundled-medi
 
 ## Native Chat and Markdown
 
-An AppKit table reuses message rows and preserves the reading position. The split-view workspace
-keeps the conversation sidebar, transcript, collapsible **Conversation Details** inspector (`⌥⌘I`),
-and bottom **Raw Events** panel independently resizable. Messages support headings, lists, quotes,
+An AppKit table reuses message rows and preserves the reading position. **Conversation Details**
+(`⌥⌘I`) replaces the transcript in the main pane. The conversation sidebar and bottom **Raw Events**
+panel stay accessible while you browse details. Messages support headings, lists, quotes,
 links, highlighted code, tables, and math. Copy Text and the protocol APIs preserve the original
 Markdown. Images, animated GIFs, audio, video, and files use Rei's native attachment views.
 
