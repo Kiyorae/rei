@@ -3,7 +3,6 @@ import ReiCore
 
 final class ConversationDetailsController: NSViewController {
     let model: ConversationContentModel
-    private let sectionPicker = ChoiceButton([])
     private let content = NSView()
     private let status = NativeUI.label("", style: .caption1, secondary: true)
     private let statusRow = NativeUI.row([])
@@ -12,7 +11,12 @@ final class ConversationDetailsController: NSViewController {
     private var sectionController: NSViewController?
     private var observation: ModelObservation?
     private var tasks: [Task<Void, Never>] = []
-    var section: ConversationInspectorSection { didSet { if isViewLoaded { refresh() } } }
+    var onSectionChange: ((ConversationInspectorSection) -> Void)?
+    var section: ConversationInspectorSection {
+        didSet {
+            if isViewLoaded { refresh() }
+        }
+    }
 
     init(environment: AppEnvironment, chat: Chat, section: ConversationInspectorSection = .overview) {
         model = ConversationContentModel(environment: environment, chat: chat)
@@ -30,23 +34,16 @@ final class ConversationDetailsController: NSViewController {
     override func loadView() {
         view = NSView()
         let dismiss = ActionButton("", symbol: "xmark.circle") { [weak self] in self?.model.errorMessage = nil }
+        dismiss.isBordered = false
         dismiss.setAccessibilityLabel("Dismiss Error")
-        let header = NativeUI.row([
-            NativeUI.label("Section", style: .caption1, secondary: true), NativeUI.spacer(), sectionPicker,
-        ])
-        sectionPicker.setAccessibilityLabel("Conversation Section")
-        header.edgeInsets = NSEdgeInsets(top: 4, left: 16, bottom: 12, right: 16)
-        NativeUI.replace(statusRow, with: [status, dismiss])
-        let column = NativeUI.column([header, content, statusRow], spacing: 0)
+        NativeUI.replace(statusRow, with: [status, NativeUI.spacer(), dismiss])
+        statusRow.edgeInsets = NSEdgeInsets(top: 6, left: 20, bottom: 8, right: 20)
+        let column = NativeUI.column([content, statusRow], spacing: 0)
         NativeUI.embed(column, in: view)
         for child in column.arrangedSubviews {
             child.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
         }
         content.setContentHuggingPriority(.init(1), for: .vertical)
-        sectionPicker.onChange = { [weak self] index in
-            guard let self, sections.indices.contains(index) else { return }
-            section = sections[index]
-        }
         observation = ModelObservation { [weak self] in self?.refresh() }
         tasks = [
             Task { [model] in await model.observeState() }, Task { [model] in await model.observeMessages() },
@@ -61,20 +58,21 @@ final class ConversationDetailsController: NSViewController {
         }
     }
 
+    private func navigate(to target: ConversationInspectorSection) {
+        section = target
+        onSectionChange?(target)
+    }
+
     private func refresh() {
         let available = ConversationInspectorSection.available(
             capabilities: model.capabilities,
             supportsSettings: model.environment.supportsGroupProfiles || model.environment.supportsRequestEvents)
-        if sections != available {
-            sections = available
-            sectionPicker.removeAllItems()
-            sectionPicker.addItems(withTitles: sections.map(\.rawValue))
-        }
+        sections = available
         let selected = sections.contains(section) ? section : .overview
-        sectionPicker.selectItem(at: sections.firstIndex(of: selected) ?? 0)
         status.stringValue = model.errorMessage ?? (model.isWorking ? "Working…" : "")
         statusRow.isHidden = status.stringValue.isEmpty
         guard displayedSection != selected else { return }
+        let previousSection = displayedSection
         displayedSection = selected
         sectionController?.view.removeFromSuperview()
         sectionController?.removeFromParent()
@@ -82,30 +80,40 @@ final class ConversationDetailsController: NSViewController {
         if selected == .settings {
             child = ConversationManagementController(environment: model.environment, chat: model.chat)
         } else {
-            child = ConversationContentPane(model: model, section: selected)
+            let pane = ConversationContentPane(model: model, section: selected, availableSections: available)
+            pane.onNavigate = { [weak self] target in self?.navigate(to: target) }
+            child = pane
         }
         addChild(child)
         NativeUI.embed(child.view, in: content)
         sectionController = child
-        child.view.wantsLayer = true
-        child.view.alphaValue = 0
-        NativeUI.animate { child.view.animator().alphaValue = 1 }
+        if let previousSection {
+            let transition: PageTransition =
+                previousSection == .overview ? .push : selected == .overview ? .pop : .crossfade
+            PageTransition.animate(child.view, style: transition)
+        }
     }
 }
 
 final class ConversationContentPane: NSViewController {
     let model: ConversationContentModel
     let section: ConversationInspectorSection
-    private let column = NativeUI.column()
+    private let availableSections: [ConversationInspectorSection]
+    var onNavigate: ((ConversationInspectorSection) -> Void)?
+    private let column = NativeUI.column(spacing: 14)
     private var observation: ModelObservation?
     private var likesTask: Task<Void, Never>?
     private var likesUserID: User.ID?
     private var memberQuery = ""
     private let memberSearch = SearchField("Search group members")
 
-    init(model: ConversationContentModel, section: ConversationInspectorSection) {
+    init(
+        model: ConversationContentModel, section: ConversationInspectorSection,
+        availableSections: [ConversationInspectorSection] = []
+    ) {
         self.model = model
         self.section = section
+        self.availableSections = availableSections
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -115,8 +123,11 @@ final class ConversationContentPane: NSViewController {
     deinit { likesTask?.cancel() }
 
     override func loadView() {
-        column.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        column.alignment = .centerX
+        column.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 24, right: 20)
         view = NativeUI.scroll(column)
+        memberSearch.controlSize = .large
+        memberSearch.font = .systemFont(ofSize: 14)
         memberSearch.onChange = { [weak self] in
             self?.memberQuery = $0
             self?.refresh()
@@ -137,7 +148,7 @@ final class ConversationContentPane: NSViewController {
         let existing = Set(column.arrangedSubviews.map(ObjectIdentifier.init))
         NativeUI.replace(column, with: children)
         for child in children where !existing.contains(ObjectIdentifier(child)) {
-            child.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -32).isActive = true
+            NativeUI.sizeInspectorSection(child, in: column, maximum: section == .overview ? 560 : 680)
         }
     }
 
@@ -146,49 +157,60 @@ final class ConversationContentPane: NSViewController {
         let environment = model.environment
         let chat = model.chat
         let name = environment.conversationTitle(for: chat)
-        var views: [NSView] = [
-            NativeUI.row([
-                AvatarImageView(
-                    name: name, path: environment.conversationAvatar(for: chat), group: chat.scene == .group, size: 56),
-                NativeUI.column([
-                    NativeUI.label(name, style: .title2),
-                    NativeUI.label(
-                        chat.scene == .group ? "Group Conversation" : "Direct Conversation", style: .caption1,
-                        secondary: true),
-                ]),
-            ]),
-            NativeUI.labeled(
-                chat.scene == .group ? "Group ID" : "Account ID",
-                NativeUI.label(environment.displayedPeerID(for: chat) ?? chat.peerID)),
-        ]
-        if chat.scene == .group {
-            views.append(
-                NativeUI.labeled(
-                    "Members",
-                    NativeUI.label(String(environment.members.values.filter { $0.groupID == chat.peerID }.count))))
-        }
+        let peerID = environment.displayedPeerID(for: chat) ?? chat.peerID
+        let isGroup = chat.scene == .group
+        let memberCount = environment.members.values.filter { $0.groupID == chat.peerID }.count
+        let avatar = AvatarImageView(
+            name: name, path: environment.conversationAvatar(for: chat), group: isGroup, size: 76)
+        let title = NativeUI.label(name)
+        title.font = .systemFont(ofSize: 22, weight: .bold)
+        title.alignment = .center
+        title.maximumNumberOfLines = 2
+        title.lineBreakMode = .byTruncatingTail
+        title.toolTip = name
+        let subtitle = NativeUI.label(isGroup ? "Group Conversation" : "Direct Conversation", secondary: true)
+        subtitle.alignment = .center
+        let header = NativeUI.column([avatar, title, subtitle], spacing: 4)
+        header.alignment = .centerX
+        header.setCustomSpacing(10, after: avatar)
+        header.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 6, right: 0)
+        title.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        subtitle.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+
+        let idLabel = NativeUI.label(isGroup ? "Group ID" : "Account ID")
+        idLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let value = NativeUI.label(peerID, secondary: true)
+        value.isSelectable = true
+        value.maximumNumberOfLines = 1
+        value.lineBreakMode = .byTruncatingMiddle
+        value.toolTip = peerID
+        let copy = ActionButton("", symbol: "doc.on.doc") { NativeUI.copy(peerID) }
+        copy.isBordered = false
+        copy.contentTintColor = .secondaryLabelColor
+        copy.toolTip = "Copy ID"
+        copy.setAccessibilityLabel("Copy ID")
+        let idRow = NativeUI.row([idLabel, NativeUI.spacer(), value, copy], spacing: 8)
+        idRow.edgeInsets = NSEdgeInsets(top: 9, left: 0, bottom: 9, right: 0)
+        var infoRows: [NSView] = [idRow]
         if model.capabilities.supportsState {
             let pin = ActionButton(model.state.isPinned ? "Unpin" : "Pin") { [model] in
                 model.run { try await model.setPinned(!model.state.isPinned) }
             }
+            pin.bezelStyle = .push
             pin.setAccessibilityLabel(model.state.isPinned ? "Unpin Conversation" : "Pin Conversation")
             pin.isEnabled = model.capabilities.canInteract
             let read = ActionButton("Mark as Read") { [model] in model.run { try await model.markRead() } }
+            read.bezelStyle = .push
             read.setAccessibilityLabel("Mark All Messages as Read")
             read.isEnabled = model.capabilities.canInteract && !model.recentMessages.isEmpty
             let readStatus =
                 model.recentMessages.last.map {
                     model.state.lastReadSequence >= $0.seq ? "All messages read" : "Unread messages"
                 } ?? "No messages"
-            views.append(
-                contentSection(
-                    "Conversation",
-                    [
-                        contentRow(
-                            "Sidebar", detail: model.state.isPinned ? "Pinned conversation" : "Not pinned", control: pin
-                        ),
-                        contentRow("Read status", detail: readStatus, control: read),
-                    ]))
+            infoRows.append(
+                contentRow(
+                    "Sidebar", detail: model.state.isPinned ? "Pinned conversation" : "Not pinned", control: pin))
+            infoRows.append(contentRow("Read status", detail: readStatus, control: read))
         }
         if model.capabilities.supportsProfileLikes, let id = model.profileUserID {
             if likesUserID != id {
@@ -205,10 +227,48 @@ final class ConversationContentPane: NSViewController {
                     try await model.likeProfile(count: count)
                 }
             }
+            send.bezelStyle = .push
             send.isEnabled = model.capabilities.canInteract
-            views.append(contentRow("Profile likes", detail: "\(likes) total likes", control: send))
+            infoRows.append(contentRow("Profile likes", detail: "\(likes) total likes", control: send))
+        }
+
+        var views: [NSView] = [header, SettingsCardView(rows: infoRows)]
+
+        let sectionsToShow =
+            (availableSections.isEmpty
+            ? ConversationInspectorSection.available(
+                capabilities: model.capabilities,
+                supportsSettings: environment.supportsGroupProfiles || environment.supportsRequestEvents)
+            : availableSections).filter { $0 != .overview }
+
+        if !sectionsToShow.isEmpty {
+            let navRows: [NSView] = sectionsToShow.map { target in
+                let meta = sectionMeta(target, memberCount: memberCount)
+                return NavigationCardRow(
+                    title: target.rawValue,
+                    trailing: meta.trailing,
+                    symbol: meta.symbol,
+                    color: meta.color
+                ) { [weak self] in
+                    self?.onNavigate?(target)
+                }
+            }
+            views.append(SettingsCardView(rows: navRows))
         }
         return views
+    }
+
+    private func sectionMeta(
+        _ section: ConversationInspectorSection, memberCount: Int
+    ) -> (symbol: String, color: NSColor, trailing: String?) {
+        switch section {
+        case .overview: ("info.circle.fill", .systemGray, nil)
+        case .members: ("person.2.fill", .systemBlue, memberCount > 0 ? String(memberCount) : nil)
+        case .files: ("folder.fill", .systemOrange, model.visibleFiles.map { String($0.count) })
+        case .announcements: ("megaphone.fill", .systemPurple, model.announcements.map { String($0.count) })
+        case .highlights: ("star.fill", .systemYellow, model.highlightedMessages.map { String($0.count) })
+        case .settings: ("gearshape.fill", .systemGray, nil)
+        }
     }
 
     private func members() -> [NSView] {
@@ -223,8 +283,10 @@ final class ConversationContentPane: NSViewController {
         }
         add.isEnabled = environment.activeUserID.map { id in roster.contains { $0.userID == id } } == true
         var views: [NSView] = [
-            NativeUI.row([NativeUI.label("Members", style: .headline), NativeUI.spacer(), add]), memberSearch,
+            NativeUI.row([NativeUI.label("Members", style: .headline), NativeUI.spacer(), add]),
+            memberSearch,
         ]
+        var memberRows: [NSView] = []
         for member in roster
         where memberQuery.isEmpty
             || environment.displayName(for: member.userID, in: chat).localizedCaseInsensitiveContains(memberQuery)
@@ -261,22 +323,28 @@ final class ConversationContentPane: NSViewController {
             if member.isMuted, let until = member.mutedUntil {
                 details += " · Timeout until " + until.formatted(date: .omitted, time: .shortened)
             }
-            views.append(
-                NativeUI.row([
-                    AvatarImageView(name: name, path: environment.users.first { $0.id == member.userID }?.avatar),
-                    NativeUI.column(
-                        [NativeUI.label(name), NativeUI.label(details, style: .caption1, secondary: true)], spacing: 3),
-                    NativeUI.spacer(), menuButton("Actions", menu),
-                ]))
+            let row = NativeUI.row([
+                AvatarImageView(name: name, path: environment.users.first { $0.id == member.userID }?.avatar),
+                NativeUI.column(
+                    [NativeUI.label(name), NativeUI.label(details, style: .caption1, secondary: true)], spacing: 3),
+                NativeUI.spacer(), menuButton("Actions", menu),
+            ])
+            row.edgeInsets = NSEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+            memberRows.append(row)
+        }
+        if !memberRows.isEmpty {
+            views.append(SettingsCardView(rows: memberRows))
         }
         if model.capabilities.role.map({ $0 > .member }) == true, environment.supportsGroupModeration {
             let muted = environment.groups.first { $0.id == chat.peerID }?.wholeMuted == true
             views.append(
-                contentRow(
-                    "Group messaging", detail: muted ? "Muted for members" : "Members can send messages",
-                    control: ActionButton(muted ? "Unmute Group" : "Mute Group") {
-                        Task { await environment.setWholeMute(in: chat, muted: !muted) }
-                    }))
+                SettingsCardView(rows: [
+                    contentRow(
+                        "Group messaging", detail: muted ? "Muted for members" : "Members can send messages",
+                        control: ActionButton(muted ? "Unmute Group" : "Mute Group") {
+                            Task { await environment.setWholeMute(in: chat, muted: !muted) }
+                        })
+                ]))
         }
         views.append(
             NativeUI.label(
@@ -288,6 +356,7 @@ final class ConversationContentPane: NSViewController {
     private func files() -> [NSView] {
         let model = self.model
         var views: [NSView] = []
+        var controlRows: [NSView] = []
         if model.capabilities.supportsGroupContent {
             let folders = model.folders
             let choice = ChoiceButton(
@@ -296,7 +365,7 @@ final class ConversationContentPane: NSViewController {
             choice.onChange = { [model] index in model.selectedFolderID = index == 0 ? "/" : folders[index - 1].id }
             choice.lineBreakMode = .byTruncatingMiddle
             choice.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            views.append(contentRow("Folder", control: choice))
+            controlRows.append(contentRow("Folder", control: choice))
             if model.capabilities.canManageGroupContent {
                 let menu = NSMenu()
                 menu.addItem(
@@ -318,32 +387,40 @@ final class ConversationContentPane: NSViewController {
                             ) { [model] in try await model.deleteFolder(folder) }
                         })
                 }
-                views.append(trailingActions([menuButton("Manage Folders", menu)]))
+                controlRows.append(contentRow("Folders", control: menuButton("Manage Folders", menu)))
             }
         }
         if model.capabilities.canInteract {
-            views.append(
+            controlRows.append(
                 contentRow(
                     "Shared files",
                     control: ActionButton("Upload File…", symbol: "square.and.arrow.up") { [weak self] in
                         self?.chooseFile { [model] in try await model.uploadFile(at: $0) }
                     }))
         }
+        if !controlRows.isEmpty {
+            views.append(SettingsCardView(rows: controlRows))
+        }
         guard let files = model.visibleFiles else { return views + [NativeUI.label("Loading files…", secondary: true)] }
-        if files.isEmpty { views.append(NativeUI.label("No Shared Files", secondary: true)) }
+        if files.isEmpty {
+            views.append(SettingsCardView(rows: [paddedLabel("No Shared Files")]))
+            return views
+        }
+        var fileRows: [NSView] = []
         for file in files {
             var asset = file.asset
             asset.name = file.name
             let attachment = AttachmentContentView(asset: asset, environment: model.environment, kind: .file)
             attachment.onAccess = { [model] in try await model.download(file) }
-            views.append(attachment)
-            views.append(
+            var stackItems: [NSView] = [
+                attachment,
                 NativeUI.label(
                     model.environment.displayName(for: file.uploaderID, in: model.chat) + " · "
                         + file.uploadedAt.formatted(date: .abbreviated, time: .omitted), style: .caption1,
-                    secondary: true))
+                    secondary: true),
+            ]
             if let expires = file.expiresAt {
-                views.append(NativeUI.label("Expires " + expires.formatted(), style: .caption1, secondary: true))
+                stackItems.append(NativeUI.label("Expires " + expires.formatted(), style: .caption1, secondary: true))
             }
             if model.canEdit(file) {
                 let menu = NSMenu()
@@ -362,9 +439,14 @@ final class ConversationContentPane: NSViewController {
                             "Delete \(file.name)?", detail: "The file will be removed from the group's shared files."
                         ) { [model] in try await model.deleteFile(file) }
                     })
-                views.append(trailingActions([menuButton("File Actions", menu)]))
+                stackItems.append(trailingActions([menuButton("File Actions", menu)]))
             }
+            let block = NativeUI.column(stackItems, spacing: 6)
+            block.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+            for item in stackItems { item.widthAnchor.constraint(equalTo: block.widthAnchor).isActive = true }
+            fileRows.append(block)
         }
+        views.append(SettingsCardView(rows: fileRows))
         return views
     }
 
@@ -380,18 +462,22 @@ final class ConversationContentPane: NSViewController {
         guard let announcements = model.announcements else {
             return views + [NativeUI.label("Loading announcements…", secondary: true)]
         }
-        if announcements.isEmpty { views.append(NativeUI.label("No Announcements", secondary: true)) }
+        if announcements.isEmpty {
+            views.append(SettingsCardView(rows: [paddedLabel("No Announcements")]))
+            return views
+        }
         for announcement in announcements {
-            views.append(
+            var blockItems: [NSView] = [
                 NativeUI.label(
                     model.environment.displayName(for: announcement.senderID, in: model.chat) + " · "
-                        + announcement.time.formatted(), style: .caption1, secondary: true))
-            views.append(MarkdownMessageView(source: announcement.content))
+                        + announcement.time.formatted(), style: .caption1, secondary: true),
+                MarkdownMessageView(source: announcement.content),
+            ]
             if let image = announcement.image {
-                views.append(AttachmentContentView(asset: image, environment: model.environment, kind: .image))
+                blockItems.append(AttachmentContentView(asset: image, environment: model.environment, kind: .image))
             }
             if model.capabilities.canManageGroupContent {
-                views.append(
+                blockItems.append(
                     trailingActions([
                         ActionButton("Delete Announcement…") { [weak self] in
                             self?.confirm(
@@ -400,6 +486,10 @@ final class ConversationContentPane: NSViewController {
                         }
                     ]))
             }
+            let block = NativeUI.column(blockItems, spacing: 8)
+            block.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+            for item in blockItems { item.widthAnchor.constraint(equalTo: block.widthAnchor).isActive = true }
+            views.append(SettingsCardView(rows: [block]))
         }
         return views
     }
@@ -425,23 +515,41 @@ final class ConversationContentPane: NSViewController {
         guard let messages = model.highlightedMessages else {
             return views + [NativeUI.label("Loading highlights…", secondary: true)]
         }
-        if messages.isEmpty { views.append(NativeUI.label("No Highlights", secondary: true)) }
+        if messages.isEmpty {
+            views.append(SettingsCardView(rows: [paddedLabel("No Highlights")]))
+            return views
+        }
         for message in messages {
-            views.append(
+            let jump = ActionButton("Go to Message") { [model] in Task { await model.reveal(message) } }
+            jump.controlSize = .small
+            var actions: [NSView] = [jump]
+            if model.capabilities.canManageGroupContent {
+                let remove = ActionButton("Remove Highlight") { [model] in
+                    model.run { try await model.setHighlight(message, enabled: false) }
+                }
+                remove.controlSize = .small
+                actions.append(remove)
+            }
+            let blockItems: [NSView] = [
                 NativeUI.label(
                     model.environment.displayName(for: message.senderID, in: model.chat), style: .caption1,
-                    secondary: true))
-            views.append(MessageSegmentsContentView(message.content, environment: model.environment, chat: model.chat))
-            var actions: [NSView] = [ActionButton("Go to Message") { [model] in Task { await model.reveal(message) } }]
-            if model.capabilities.canManageGroupContent {
-                actions.append(
-                    ActionButton("Remove Highlight") { [model] in
-                        model.run { try await model.setHighlight(message, enabled: false) }
-                    })
-            }
-            views.append(trailingActions(actions))
+                    secondary: true),
+                MessageSegmentsContentView(message.content, environment: model.environment, chat: model.chat),
+                trailingActions(actions),
+            ]
+            let block = NativeUI.column(blockItems, spacing: 8)
+            block.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+            for item in blockItems { item.widthAnchor.constraint(equalTo: block.widthAnchor).isActive = true }
+            views.append(SettingsCardView(rows: [block]))
         }
         return views
+    }
+
+    private func paddedLabel(_ text: String) -> NSView {
+        let label = NativeUI.label(text, secondary: true)
+        let row = NativeUI.row([label, NativeUI.spacer()])
+        row.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+        return row
     }
 
     private func menuButton(_ title: String, _ menu: NSMenu) -> NSPopUpButton {
@@ -462,14 +570,9 @@ final class ConversationContentPane: NSViewController {
         for label in description.arrangedSubviews {
             label.widthAnchor.constraint(equalTo: description.widthAnchor).isActive = true
         }
-        return NativeUI.row([description, control])
-    }
-
-    private func contentSection(_ title: String, _ rows: [NSView]) -> NSView {
-        let section = NativeUI.column([NativeUI.label(title, style: .headline)] + rows, spacing: 12)
-        section.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
-        for row in rows { row.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true }
-        return section
+        let row = NativeUI.row([description, control])
+        row.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        return row
     }
 
     private func trailingActions(_ controls: [NSView]) -> NSView {

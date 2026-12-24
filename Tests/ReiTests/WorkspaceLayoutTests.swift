@@ -47,6 +47,35 @@ struct WorkspaceLayoutTests {
         #expect(identity.convert(identity.bounds, to: sidebar).midY < 100)
     }
 
+    @Test("Group and private conversation headers and cards share a readable width after resizing")
+    func overviewWidths() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let direct = Chat(scene: .friend, peerID: "10002", selfID: "10001")
+        for chat in [fixture.chat, direct] {
+            let controller = ConversationDetailsController(environment: fixture.environment, chat: chat)
+            let window = offscreenWindow(for: controller, size: NSSize(width: 680, height: 600))
+            defer { closeOffscreen(window) }
+            try await Task.sleep(for: .milliseconds(200))
+            let pane = try #require(controller.children.first as? ConversationContentPane)
+            let scroll = try #require(pane.view as? NSScrollView)
+            let column = try #require(scroll.documentView?.subviews.first as? NSStackView)
+            for width in [680.0, 320.0, 940.0] {
+                window.setContentSize(NSSize(width: width, height: 600))
+                layoutOffscreen(window)
+                let expected = min(560, scroll.contentSize.width - 40)
+                let header = try #require(column.arrangedSubviews.first)
+                let title = try #require(descendants(NSTextField.self, in: header).first)
+                #expect(title.stringValue == fixture.environment.conversationTitle(for: chat))
+                #expect(abs(title.alignmentRect(forFrame: title.frame).width - expected) < 1)
+                for section in column.arrangedSubviews {
+                    #expect(abs(section.bounds.width - expected) < 1)
+                    #expect(abs(section.frame.midX - column.bounds.midX) < 1)
+                }
+            }
+        }
+    }
+
     @Test("The bottom events pane preserves its filters and leaves sidebar and inspector visibility independent")
     func fullHeightPanes() async throws {
         let fixture = try await Fixture()

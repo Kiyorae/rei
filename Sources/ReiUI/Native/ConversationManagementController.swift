@@ -36,47 +36,72 @@ final class ConversationManagementController: NSViewController {
             loadSelectedMember()
             refresh()
         }
-        NativeUI.replace(
-            groupSection,
-            with: [
-                NativeUI.label("Group Profile", style: .headline), groupName,
+        let groupRow = NativeUI.row(
+            [
+                groupName,
                 ActionButton("Save Group Name") { [weak self] in
                     guard let self else { return }
                     let name = groupName.stringValue
                     submit { [environment, chat] in try await environment.renameGroup(in: chat, name: name) }
                 },
-            ])
+            ], spacing: 10)
+        groupRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         NativeUI.replace(
-            cardSection,
+            groupSection,
             with: [
+                NativeUI.label("Group Profile", style: .headline),
+                SettingsCardView(rows: [groupRow]),
+            ])
+        for child in groupSection.arrangedSubviews {
+            child.widthAnchor.constraint(equalTo: groupSection.widthAnchor).isActive = true
+        }
+        let cardRow = NativeUI.row(
+            [
                 card,
                 ActionButton("Save Nickname") { [weak self] in
                     guard let self, let id = selectedMemberID else { return }
                     let value = card.stringValue
                     submit { [environment, chat] in try await environment.editMemberCard(id, in: chat, card: value) }
                 },
-            ])
-        NativeUI.replace(
-            titleSection,
-            with: [
+            ], spacing: 10)
+        cardRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        NativeUI.replace(cardSection, with: [cardRow])
+        cardRow.widthAnchor.constraint(equalTo: cardSection.widthAnchor).isActive = true
+
+        let titleRow = NativeUI.row(
+            [
                 memberTitle,
                 ActionButton("Save Title") { [weak self] in
                     guard let self, let id = selectedMemberID else { return }
                     let value = memberTitle.stringValue
                     submit { [environment, chat] in try await environment.editMemberTitle(id, in: chat, title: value) }
                 },
-            ])
+            ], spacing: 10)
+        titleRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        NativeUI.replace(titleSection, with: [titleRow])
+        titleRow.widthAnchor.constraint(equalTo: titleSection.widthAnchor).isActive = true
+
+        let pickerRow = NativeUI.row([NativeUI.label("Member"), NativeUI.spacer(), memberPicker])
+        pickerRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         NativeUI.replace(
             memberSection,
-            with: [NativeUI.label("Member Profile", style: .headline), memberPicker, cardSection, titleSection])
+            with: [
+                NativeUI.label("Member Profile", style: .headline),
+                SettingsCardView(rows: [pickerRow, cardSection, titleSection]),
+            ])
+        for child in memberSection.arrangedSubviews {
+            child.widthAnchor.constraint(equalTo: memberSection.widthAnchor).isActive = true
+        }
+
         let column = NativeUI.column(
             [
                 NativeUI.label("Conversation Settings", style: .headline), groupSection, memberSection, requestSection,
                 status,
-            ], spacing: 18)
-        column.edgeInsets = NSEdgeInsets(top: 16, left: 14, bottom: 16, right: 14)
+            ], spacing: 16)
+        column.alignment = .centerX
+        column.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 24, right: 20)
         for child in column.arrangedSubviews {
-            child.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -28).isActive = true
+            NativeUI.sizeInspectorSection(child, in: column)
         }
         view = NativeUI.scroll(column)
         observation = ModelObservation { [weak self] in self?.refresh() }
