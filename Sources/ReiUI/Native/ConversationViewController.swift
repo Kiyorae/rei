@@ -52,6 +52,10 @@ final class ConversationViewController: NSViewController {
             emptyState.topAnchor.constraint(equalTo: transcriptContainer.topAnchor),
             emptyBottom,
         ])
+        emptyState.onNewGroup = { [weak self] in
+            guard let self, let window = view.window else { return }
+            PersonaForms.createGroup(environment: environment, on: window)
+        }
         emptyState.onNewConversation = { [weak self] button in self?.showNewConversationMenu(from: button) }
         observation = ModelObservation { [weak self] in self?.refresh() }
     }
@@ -171,12 +175,6 @@ final class ConversationViewController: NSViewController {
                 guard let self, let window = view.window else { return }
                 PersonaForms.createUser(environment: environment, on: window)
             })
-        let group = ActionMenuItem("New Group…") { [weak self] in
-            guard let self, let window = view.window else { return }
-            PersonaForms.createGroup(environment: environment, on: window)
-        }
-        group.isEnabled = !environment.users.isEmpty
-        menu.addItem(group)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
     }
 
@@ -207,10 +205,16 @@ final class ConversationViewController: NSViewController {
 }
 
 private final class ConversationEmptyView: NSView {
+    var onNewGroup: (() -> Void)?
+    private lazy var newGroup = ActionButton("New Group", symbol: "person.2.fill") { [weak self] in
+        self?.onNewGroup?()
+    }
+    private lazy var actions = NativeUI.row([newGroup, newConversation], spacing: 10)
     var onNewConversation: ((NSButton) -> Void)?
+    private let symbol = ConversationArtwork()
     private let title = NativeUI.label("")
     private let detail = NativeUI.label("", secondary: true)
-    private lazy var newConversation: ActionButton = ActionButton("New Conversation", symbol: "square.and.pencil") {
+    private lazy var newConversation: ActionButton = ActionButton("New Chat", symbol: "square.and.pencil") {
         [weak self] in
         guard let self else { return }
         onNewConversation?(newConversation)
@@ -218,20 +222,15 @@ private final class ConversationEmptyView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        let symbol = NSImageView()
-        symbol.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: nil)
-        symbol.symbolConfiguration = .init(pointSize: 44, weight: .light)
-        symbol.contentTintColor = .tertiaryLabelColor
-        NSLayoutConstraint.activate([
-            symbol.widthAnchor.constraint(equalToConstant: 60),
-            symbol.heightAnchor.constraint(equalToConstant: 60),
-        ])
-        title.font = .systemFont(ofSize: 27, weight: .medium)
+        clipsToBounds = true
+        title.font = .systemFont(ofSize: 26, weight: .bold)
         title.alignment = .center
         detail.font = .systemFont(ofSize: 13)
         detail.alignment = .center
+        newGroup.bezelColor = .controlAccentColor
+        newGroup.controlSize = .large
         newConversation.controlSize = .large
-        let column = NativeUI.column([symbol, title, detail, newConversation], spacing: 16)
+        let column = NativeUI.column([symbol, title, detail, actions], spacing: 16)
         column.alignment = .centerX
         column.setCustomSpacing(24, after: symbol)
         column.setCustomSpacing(24, after: detail)
@@ -239,7 +238,7 @@ private final class ConversationEmptyView: NSView {
         addSubview(column)
         NSLayoutConstraint.activate([
             column.centerXAnchor.constraint(equalTo: centerXAnchor),
-            column.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -20),
+            column.centerYAnchor.constraint(equalTo: centerYAnchor),
             column.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -64),
             column.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
             title.widthAnchor.constraint(equalTo: column.widthAnchor),
@@ -250,9 +249,17 @@ private final class ConversationEmptyView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        symbol.isHidden = newSize.height < (actions.isHidden ? 230 : 260)
+        detail.isHidden = detail.stringValue.isEmpty || newSize.height < 112
+        title.isHidden = newSize.height < 48
+    }
+
     func display(title: String, detail: String, allowsNewConversation: Bool) {
         self.title.stringValue = title
         self.detail.stringValue = detail
-        newConversation.isHidden = !allowsNewConversation
+        self.detail.isHidden = detail.isEmpty || bounds.height < 112
+        actions.isHidden = !allowsNewConversation
     }
 }

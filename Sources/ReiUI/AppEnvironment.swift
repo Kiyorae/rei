@@ -272,16 +272,19 @@ public final class AppEnvironment {
         }
     }
 
+    func createGroup(name: String, owner: ReiStore.GroupParticipant, bot: ReiStore.GroupParticipant) async throws {
+        let created = try await performThrowing(.createGroup) {
+            try await self.store.createGroup(name: name, owner: owner, bot: bot)
+        }
+        if botUserID != created.botID { await setBotUser(created.botID) }
+        setActiveUser(created.ownerID)
+        selectChat(Chat(scene: .group, peerID: created.group.id, selfID: created.botID))
+    }
+
     public func createGroup(name: String, ownerID: String) async {
         await performReportingFailure(.createGroup) {
-            let group = Group(name: name)
-            try await self.store.save(group)
-            try await self.store.save(GroupMember(groupID: group.id, userID: ownerID, role: .owner))
-            // A group with only an owner cannot receive bot traffic, so the bot joins
-            // too. That matches how the tool is actually used.
-            if let botUserID = self.botUserID, botUserID != ownerID {
-                try await self.store.save(GroupMember(groupID: group.id, userID: botUserID))
-            }
+            guard let bot = self.botUserID else { throw PlatformError.notPermitted("Select a bot account first") }
+            try await self.createGroup(name: name, owner: .existing(ownerID), bot: .existing(bot))
         }
     }
 

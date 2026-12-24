@@ -10,6 +10,44 @@ import Testing
 @Suite("Native Chat Presentation", .serialized)
 @MainActor
 struct NativeChatPresentationTests {
+    @Test("New Group opens the saved conversation with zero, one or two existing personas")
+    func newGroupFlow() async throws {
+        for count in 0...2 {
+            let fixture = try await Fixture(personaCount: count)
+            defer { fixture.remove() }
+            let environment = fixture.environment
+            let controller = ConversationViewController(environment: environment, showcase: nil)
+            let host = window(for: controller, size: NSSize(width: 680, height: 520))
+            defer { close(host) }
+            try await settle(controller.view)
+            if count == 2 { await environment.setBotUser("bot") }
+            let start = try #require(descendants(NSButton.self, in: controller.view).first { $0.title == "New Group" })
+            #expect(!start.isHiddenOrHasHiddenAncestor)
+            start.performClick(nil)
+            try await settle(controller.view)
+            let sheet = try #require(host.attachedSheet?.contentViewController as? NewGroupController)
+            let submit = try #require(descendants(NSButton.self, in: sheet.view).first { $0.title == "Create Group" })
+            #expect(!submit.isEnabled)
+            #expect(try await environment.store.allUsers().count == count)
+            sheet.name.stringValue = "  Test Group  "
+            sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: sheet.name))
+            #expect(submit.isEnabled)
+            try snapshot(sheet.view, name: "new-group-\(count)")
+            submit.performClick(nil)
+            for _ in 0..<20 where environment.selectedChat == nil { try await Task.sleep(for: .milliseconds(50)) }
+            try await settle(controller.view)
+            let chat = try #require(environment.selectedChat)
+            #expect(chat.scene == .group)
+            #expect(chat.selfID == environment.botUserID)
+            #expect(environment.groups.first { $0.id == chat.peerID }?.name == "Test Group")
+            #expect(environment.users.count == 2)
+            let members = try await environment.store.members(groupID: chat.peerID)
+            #expect(members.count == 2)
+            #expect(members.contains { $0.role == .owner && $0.userID == environment.activeUserID })
+            #expect(members.contains { $0.userID == chat.selfID })
+        }
+    }
+
     @Test("Code blocks use the available reading width while short messages remain compact")
     func richMessageWidth() async throws {
         let fixture = try await Fixture()
@@ -904,20 +942,20 @@ struct NativeChatPresentationTests {
         let environment: AppEnvironment
         let chat = Chat(scene: .group, peerID: "group", selfID: "bot")
 
-        init() async throws {
+        init(personaCount: Int = 2) async throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(
                 "Rei-NativeChat-\(UUID().uuidString)")
             defaultsName = "dev.rei.tests.native-chat.\(UUID().uuidString)"
             defaults = try #require(UserDefaults(suiteName: defaultsName))
             let store = try ReiStore()
-            try await store.save(User(id: "bot", name: "Bot"))
-            try await store.save(User(id: "author", name: "Author"))
+            if personaCount > 1 { try await store.save(User(id: "bot", name: "Bot")) }
+            if personaCount > 0 { try await store.save(User(id: "author", name: "Author")) }
             environment = AppEnvironment(
                 store: store, assetStore: try AssetStore(directory: directory.appendingPathComponent("assets")),
                 appLog: AppLog(directory: directory.appendingPathComponent("logs"), emitUnifiedLog: false),
                 defaults: defaults
             )
-            environment.setActiveUser("author")
+            if personaCount > 0 { environment.setActiveUser("author") }
         }
 
         func message(_ index: Int) -> Message {

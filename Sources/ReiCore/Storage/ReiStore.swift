@@ -60,6 +60,18 @@ public final class ReiStore: Sendable {
 
     // MARK: - Groups
 
+    public enum GroupParticipant: Sendable {
+        case existing(User.ID)
+        case new(String)
+    }
+
+    /// Save the group and its initial roster together, including any first-run personas.
+    public func createGroup(name: String, owner: GroupParticipant, bot: GroupParticipant) async throws
+        -> (group: Group, ownerID: User.ID, botID: User.ID)
+    {
+        try await executor.createGroup(name: name, owner: owner, bot: bot)
+    }
+
     public func save(_ group: Group) async throws {
         try await executor.save(group)
     }
@@ -296,6 +308,40 @@ actor StoreExecutor {
     }
 
     // MARK: Groups
+
+    private func resolveParticipant(_ participant: ReiStore.GroupParticipant) throws -> User.ID {
+        switch participant {
+        case .existing(let id):
+            guard try userRecord(id: id) != nil else { throw StorePersistenceError.missingUser(id) }
+            return id
+        case .new(let name):
+            let user = User(name: name)
+            modelContext.insert(UserRecord.make(from: user))
+            return user.id
+        }
+    }
+
+    func createGroup(name: String, owner: ReiStore.GroupParticipant, bot: ReiStore.GroupParticipant) throws
+        -> (group: Group, ownerID: User.ID, botID: User.ID)
+    {
+        do {
+            let ownerID = try resolveParticipant(owner)
+            let botID = try resolveParticipant(bot)
+            let group = Group(name: name)
+            modelContext.insert(GroupRecord.make(from: group))
+            modelContext.insert(
+                GroupMemberRecord.make(from: GroupMember(groupID: group.id, userID: ownerID, role: .owner)))
+            if botID != ownerID {
+                modelContext.insert(GroupMemberRecord.make(from: GroupMember(groupID: group.id, userID: botID)))
+            }
+            try modelContext.save()
+            publish([.users, .groups, .members, .conversations])
+            return (group, ownerID, botID)
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+    }
 
     func save(_ group: Group) throws {
         if let record = try groupRecord(id: group.id) {
