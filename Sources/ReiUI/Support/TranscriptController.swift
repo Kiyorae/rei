@@ -9,6 +9,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
     private let documentView = TranscriptDocumentView()
     private let latestButton = NSButton(title: "Jump to Latest", target: nil, action: nil)
     private var latestBottom: NSLayoutConstraint?
+    private var topOverlayHeight: CGFloat = 0
     private var bottomOverlayHeight: CGFloat = 0
     private let environment: AppEnvironment
     private let chat: Chat
@@ -27,6 +28,8 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
     private var scrollAnimationID: UUID?
     private var dataSource: NSTableViewDiffableDataSource<Int, Message.ID>!
     private var renderedMessages: [Message.ID: Message] = [:]
+    private var joinedAbove: Set<Message.ID> = []
+    private var joinedBelow: Set<Message.ID> = []
     private var isApplyingSnapshot = false
     private var pendingUpdate: (messages: [Message], isLoading: Bool, reduceMotion: Bool, reveal: MessageReveal?)?
 
@@ -109,19 +112,47 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
         ])
     }
 
+    private func animateArrival(_ row: NSTableRowView, sent: Bool) {
+        row.wantsLayer = true
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = sent ? 0.12 : 0.45
+        fade.toValue = 1
+        fade.duration = NativeUI.Motion.entrance.duration
+        fade.timingFunction = NativeUI.Motion.entrance.curve
+        guard sent else {
+            row.layer?.add(fade, forKey: "messageArrival")
+            return
+        }
+
+        // Animate the presentation layer only. The next send can lay out immediately.
+        let rise = CABasicAnimation(keyPath: "transform.translation.y")
+        rise.fromValue = tableView.isFlipped ? 32 : -32
+        rise.toValue = 0
+        rise.duration = 0.32
+        rise.timingFunction = NativeUI.Motion.entrance.curve
+        let arrival = CAAnimationGroup()
+        arrival.animations = [rise, fade]
+        arrival.duration = rise.duration
+        row.layer?.add(arrival, forKey: "messageArrival")
+    }
+
+    func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+        rowView.layer?.removeAnimation(forKey: "messageArrival")
+    }
+
     override func viewDidLayout() {
         super.viewDidLayout()
         updateGeometry()
     }
 
-    /// Reserve scrollable space for a floating composer while keeping messages
-    /// visible underneath its glass surface throughout the full viewport.
-    func setBottomOverlayHeight(_ height: CGFloat) {
-        let height = max(0, height)
-        guard abs(height - bottomOverlayHeight) > 0.5 else { return }
+    /// Keep the scroll viewport edge-to-edge. Only the document needs clearance
+    /// for the floating toolbar and composer at the two ends of the history.
+    func setOverlayHeights(top: CGFloat, bottom: CGFloat) {
+        guard abs(top - topOverlayHeight) > 0.5 || abs(bottom - bottomOverlayHeight) > 0.5 else { return }
         if !followsLatest { captureAnchor() }
-        bottomOverlayHeight = height
-        latestBottom?.constant = -height - 16
+        topOverlayHeight = top
+        bottomOverlayHeight = bottom
+        latestBottom?.constant = -bottom - 16
         updateGeometry()
     }
 
@@ -139,6 +170,18 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
         let shouldFollow = followsLatest && showcase?.isFollowing != false
         if !followsLatest { captureAnchor() }
         messages = next
+        let oldAbove = joinedAbove
+        let oldBelow = joinedBelow
+        joinedAbove = []
+        joinedBelow = []
+        for (first, second) in zip(next, next.dropFirst())
+        where first.senderID == second.senderID && !first.isRecalled && !second.isRecalled
+            && abs(second.time.timeIntervalSince(first.time)) < 120
+        {
+            joinedBelow.insert(first.id)
+            joinedAbove.insert(second.id)
+        }
+        let changedGroups = oldAbove.symmetricDifference(joinedAbove).union(oldBelow.symmetricDifference(joinedBelow))
         let nextByID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
         // Keep both snapshots available while AppKit reconciles visible rows.
         // The provider receives stable IDs rather than indexing a changing array.
@@ -148,7 +191,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
             snapshot.appendSections([0])
             snapshot.appendItems(newIDs)
             isApplyingSnapshot = true
-            dataSource.apply(snapshot, animatingDifferences: true) { [weak self] in
+            dataSource.apply(snapshot, animatingDifferences: hasLoadedSnapshot && !reduceMotion) { [weak self] in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     let retained = Set(messages.map(\.id))
@@ -165,7 +208,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
             }
         }
         let previousByID = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
-        for message in next where previousByID[message.id] != message {
+        for message in next where previousByID[message.id] != message || changedGroups.contains(message.id) {
             guard let row = dataSource.row(forItemIdentifier: message.id) else { continue }
             if let cell = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? TranscriptCellView {
                 // Intrinsic sizing updates the existing cell without replacing
@@ -182,14 +225,13 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
             hasNewMessages = true
         }
         updateGeometry(followTail: !appended || !shouldFollow)
+        // New traffic can arrive in bursts. Keep the tail current without queuing animations.
         if appended && shouldFollow {
-            scrollToBottom(animated: !reduceMotion)
-            for row in max(oldIDs.count, newIDs.count - 8)..<newIDs.count {
-                if let rowView = tableView.rowView(atRow: row, makeIfNecessary: true) {
-                    rowView.wantsLayer = true
-                    TranscriptMotion.animateArrival(
-                        rowView, outgoing: next[row].direction == .outgoing, reduceMotion: reduceMotion)
-                }
+            scrollToBottom(animated: false)
+            if !reduceMotion, next.count == previous.count + 1, let message = next.last,
+                let row = tableView.rowView(atRow: previous.count, makeIfNecessary: true)
+            {
+                animateArrival(row, sent: message.senderID == environment.activeUserID)
             }
         }
         if let request, request.chat == chat, request.id != lastRevealID,
@@ -200,9 +242,10 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
             showcase?.isFollowing = false
             showcase?.isPlaying = false
             let rect = documentView.convert(tableView.rect(ofRow: row), from: tableView)
-            let readableHeight = max(0, scrollView.contentSize.height - bottomOverlayHeight)
-            scroll(to: rect.midY - readableHeight / 2, animated: !reduceMotion)
-            readingAnchor = (request.messageID, readableHeight / 2 - rect.height / 2)
+            let readableHeight = max(0, scrollView.contentSize.height - topOverlayHeight - bottomOverlayHeight)
+            let center = topOverlayHeight + readableHeight / 2
+            scroll(to: rect.midY - center, animated: !reduceMotion)
+            readingAnchor = (request.messageID, center - rect.height / 2)
         }
         latestButton.isHidden = !hasNewMessages
     }
@@ -210,7 +253,10 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
 
     private func content(for message: Message) -> TranscriptRowContent {
-        TranscriptRowContent(message: message, environment: environment, chat: chat, reply: reply, reveal: reveal)
+        TranscriptRowContent(
+            message: message, startsGroup: !joinedAbove.contains(message.id),
+            endsGroup: !joinedBelow.contains(message.id),
+            environment: environment, chat: chat, reply: reply, reveal: reveal)
     }
 
     private func scheduleGeometryUpdate() {
@@ -236,7 +282,7 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
         tableView.layoutSubtreeIfNeeded()
         let tableHeight = tableView.numberOfRows > 0 ? tableView.rect(ofRow: tableView.numberOfRows - 1).maxY : 0
         tableView.setFrameSize(NSSize(width: viewport.width, height: tableHeight))
-        let height = max(viewport.height, tableHeight + 42 + bottomOverlayHeight)
+        let height = max(viewport.height, tableHeight + 42 + topOverlayHeight + bottomOverlayHeight)
         documentView.setFrameSize(NSSize(width: viewport.width, height: height))
         tableView.setFrameOrigin(NSPoint(x: 0, y: height - tableHeight - 24 - bottomOverlayHeight))
         if view.window?.occlusionState.contains(.visible) != true { scrollAnimationID = nil }
@@ -292,7 +338,8 @@ final class TranscriptController: NSViewController, NSTableViewDelegate {
             let animationID = UUID()
             scrollAnimationID = animationID
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.28
+                context.duration = NativeUI.Motion.movement.duration
+                context.timingFunction = NativeUI.Motion.movement.curve
                 scrollView.contentView.animator().setBoundsOrigin(origin)
             } completionHandler: { [weak self] in
                 Task { @MainActor [weak self] in

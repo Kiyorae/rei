@@ -18,7 +18,7 @@ final class ComposerTextView: NSTextView {
         super.draw(dirtyRect)
         if string.isEmpty, !hasMarkedText() {
             let placeholder = NSAttributedString(
-                string: "Write a message…",
+                string: "Message",
                 attributes: [
                     .font: font ?? NSFont.preferredFont(forTextStyle: .body),
                     .foregroundColor: NSColor.placeholderTextColor,
@@ -99,8 +99,8 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         drop.onDrop = { [weak self] urls in self?.attach(urls) ?? false }
         view = drop
         let contents = NativeUI.column(spacing: 8)
-        contents.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 12, right: 16)
-        let glass = NativeUI.glass(contents, cornerRadius: 24)
+        contents.edgeInsets = NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        let glass = NativeUI.glass(contents, cornerRadius: 22)
         NativeUI.embed(glass, in: view)
         editor.delegate = self
         editor.onSubmit = { [weak self] in self?.submit() }
@@ -114,7 +114,6 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         editor.drawsBackground = false
         editor.font = .systemFont(ofSize: 13)
         editor.textColor = .labelColor
-        editor.insertionPointColor = .controlAccentColor
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
@@ -127,12 +126,12 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         editorScroller.hasVerticalScroller = true
         editorScroller.autohidesScrollers = true
         editorScroller.documentView = editor
-        editorHeight = editorScroller.heightAnchor.constraint(equalToConstant: 64)
+        editorHeight = editorScroller.heightAnchor.constraint(equalToConstant: 26)
         // Let the editor scroll within a shorter composer when another pane
         // leaves little vertical space, while keeping its actions accessible.
         editorHeight?.priority = .init(450)
         editorHeight?.isActive = true
-        editorScroller.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
+        editorScroller.heightAnchor.constraint(greaterThanOrEqualToConstant: 26).isActive = true
         attachButton.setAccessibilityLabel("Attach Files")
         attachButton.toolTip = "Attach files or drag them into your message"
         mentionButton.setAccessibilityLabel("Mention Group Member")
@@ -150,9 +149,10 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         }
         sendButton.setAccessibilityLabel("Send")
         sendButton.toolTip = "Send with Return; insert a line break with Shift-Return"
-        sendButton.bezelStyle = .circular
+        sendButton.isBordered = false
+        sendButton.image = NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: nil)
         sendButton.imagePosition = .imageOnly
-        sendButton.symbolConfiguration = .init(pointSize: 16, weight: .semibold)
+        sendButton.symbolConfiguration = .init(pointSize: 24, weight: .medium)
         sendButton.controlSize = .large
         NSLayoutConstraint.activate([
             sendButton.widthAnchor.constraint(equalToConstant: 34),
@@ -161,15 +161,18 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         status.font = .systemFont(ofSize: 11)
         status.maximumNumberOfLines = 1
         status.lineBreakMode = .byTruncatingTail
-        let actions = NativeUI.row([attachButton, mentionButton, status, NativeUI.spacer(), sendButton], spacing: 8)
+        let actions = NativeUI.row([attachButton, editorScroller, mentionButton, sendButton], spacing: 5)
+        editorScroller.setContentHuggingPriority(.init(1), for: .horizontal)
+        editorScroller.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        editor.toolTip = "Markdown supported"
         attachmentScroller.drawsBackground = false
         attachmentScroller.hasHorizontalScroller = true
         attachmentScroller.autohidesScrollers = true
         attachmentScroller.documentView = attachmentStrip
         attachmentScroller.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        for child in [quoteContainer, attachmentScroller, editorScroller, actions] {
+        for child in [quoteContainer, attachmentScroller, status, actions] {
             contents.addArrangedSubview(child)
-            child.widthAnchor.constraint(equalTo: contents.widthAnchor, constant: -32).isActive = true
+            child.widthAnchor.constraint(equalTo: contents.widthAnchor, constant: -16).isActive = true
         }
         observation = ModelObservation { [weak self] in self?.refresh() }
     }
@@ -191,13 +194,19 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         updateEditorHeight()
     }
 
+    func limitEditorHeight(to viewport: NSLayoutDimension) {
+        let limit = editorScroller.heightAnchor.constraint(lessThanOrEqualTo: viewport, multiplier: 0.25)
+        limit.priority = .defaultHigh
+        limit.isActive = true
+    }
+
     private func updateEditorHeight() {
         guard let container = editor.textContainer, let layoutManager = editor.layoutManager,
             editorScroller.contentSize.width > 0
         else { return }
         layoutManager.ensureLayout(for: container)
         let contentHeight = ceil(layoutManager.usedRect(for: container).height + editor.textContainerInset.height * 2)
-        let height = min(160, max(64, contentHeight))
+        let height = min(160, max(26, contentHeight))
         if editorHeight?.constant != height { editorHeight?.constant = height }
     }
 
@@ -214,7 +223,8 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         mentionButton.isEnabled = !draft.isSending
         status.stringValue =
             draft.isSending
-            ? "Sending…" : draft.attachmentImportCount > 0 ? "Importing attachments…" : "Markdown supported"
+            ? "Sending…" : draft.attachmentImportCount > 0 ? "Importing attachments…" : ""
+        status.isHidden = status.stringValue.isEmpty
         updateEditorHeight()
         if let request = draft.focusRequest, request != lastFocusRequest,
             view.window?.makeFirstResponder(editor) == true
@@ -263,7 +273,8 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
                 let fade = CABasicAnimation(keyPath: "opacity")
                 fade.fromValue = 0.35
                 fade.toValue = 1
-                fade.duration = 0.18
+                fade.duration = NativeUI.Motion.entrance.duration
+                fade.timingFunction = NativeUI.Motion.entrance.curve
                 attachmentStrip.layer?.add(fade, forKey: "attachments")
             }
         }
@@ -295,27 +306,14 @@ final class ComposerViewController: NSViewController, NSTextViewDelegate {
         let content = session.draft.messageContent(allowedMentionUserIDs: validMentions)
         let session = session
         session.draft.isSending = true
-        Task { [weak self, environment] in
+        Task { [environment] in
             let sent = await environment.send(content: content, in: session.key.chat, as: sender)
             if sent {
                 session.draft = ComposerDraft()
-                self?.animateSent()
             } else {
                 session.draft.isSending = false
             }
         }
-    }
-
-    private func animateSent() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        sendButton.wantsLayer = true
-        let bounce = CASpringAnimation(keyPath: "transform.translation.y")
-        bounce.fromValue = 6
-        bounce.toValue = 0
-        bounce.damping = 14
-        bounce.stiffness = 280
-        bounce.duration = 0.4
-        sendButton.layer?.add(bounce, forKey: "sent")
     }
 
     private func chooseMention() {

@@ -338,8 +338,8 @@ struct WorkspaceLayoutTests {
                         #expect(
                             abs(composer.view.bounds.width - min(820, workspace.conversation.view.bounds.width - 48))
                                 < 1)
-                        #expect(composer.view.bounds.height >= 120)
-                        #expect(composer.view.bounds.height < 240)
+                        #expect(composer.view.bounds.height >= 40)
+                        #expect(composer.view.bounds.height <= 60)
                         let glass = descendants(NSGlassEffectView.self, in: composer.view)
                         #expect(glass.count == 1)
                         let frame = composer.view.convert(composer.view.bounds, to: workspace.conversation.view)

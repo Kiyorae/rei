@@ -10,6 +10,39 @@ import Testing
 @Suite("Native Chat Presentation", .serialized)
 @MainActor
 struct NativeChatPresentationTests {
+    @Test("Switches keep the transcript visible until the next query resolves and switch drafts immediately")
+    func chatSwitchContinuity() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let model = fixture.environment
+        try await model.store.save(Group(id: fixture.chat.peerID, name: "Test Group"))
+        try await model.store.save(fixture.message(1))
+        model.selectChat(fixture.chat)
+        for _ in 0..<100 where model.messages.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(model.messages.count == 1)
+        let controller = ConversationViewController(environment: model, showcase: nil)
+        let host = window(for: controller, size: NSSize(width: 680, height: 520))
+        defer { close(host) }
+        try await settle(controller.view)
+        let original = try #require(controller.children.compactMap { $0 as? TranscriptController }.first)
+        let other = Chat(scene: .group, peerID: "other", selfID: "bot")
+        model.selectedChat = other
+        model.messages = []
+        model.isLoadingMessages = true
+        for _ in 0..<10 { await Task.yield() }
+        let composer = try #require(controller.children.compactMap { $0 as? ComposerViewController }.first)
+        #expect(composer.session.key.chat == other)
+        #expect(original.parent === controller && !original.view.isHidden)
+        model.selectedChat = fixture.chat
+        model.messages = [fixture.message(2)]
+        model.isLoadingMessages = false
+        try await settle(controller.view)
+        #expect(original.messages.map(\.id) == [fixture.message(2).id])
+        #expect(original.view.superview?.layer?.animation(forKey: "pageTransitionOpacity") == nil)
+    }
+
     @Test("New Group opens the saved conversation with zero, one or two existing personas")
     func newGroupFlow() async throws {
         for count in 0...2 {
@@ -412,9 +445,9 @@ struct NativeChatPresentationTests {
 
         composer.editor.string = Array(repeating: "A line in the expanded reply.", count: 12).joined(separator: "\n")
         composer.textDidChange(Notification(name: NSText.didChangeNotification, object: composer.editor))
-        window.setContentSize(NSSize(width: 480, height: 300))
+        window.setContentSize(NSSize(width: 480, height: 245))
         try await settle(controller.view)
-        #expect(abs(controller.view.bounds.height - 300) < 1, "Expanded drafts must not resize their host window")
+        #expect(abs(controller.view.bounds.height - 245) < 1, "Expanded drafts must not resize their host window")
         let compactComposer = composer.view.convert(composer.view.bounds, to: controller.view)
         let compactViewport = viewport.convert(viewport.bounds, to: controller.view)
         #expect(compactViewport.contains(compactComposer))
@@ -433,7 +466,36 @@ struct NativeChatPresentationTests {
                 >= composer.view.convert(composer.view.bounds, to: controller.view).maxY)
     }
 
-    @Test("Only new messages animate; historical loads and reduced motion remain still")
+    @Test("The first message sent from the direct chat composer animates after the empty state closes")
+    func firstSendMotion() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let environment = fixture.environment
+        let controller = ConversationViewController(environment: environment, showcase: nil)
+        let host = window(for: controller, size: NSSize(width: 680, height: 500))
+        defer { close(host) }
+        try await settle(controller.view)
+        await environment.setBotUser("bot")
+        environment.setActiveUser("author")
+        try await environment.addFriend("author")
+        environment.selectChat(Chat(scene: .friend, peerID: "author", selfID: "bot"))
+        try await settle(controller.view)
+        let composer = try #require(controller.children.compactMap { $0 as? ComposerViewController }.first)
+        let transcript = try #require(controller.children.compactMap { $0 as? TranscriptController }.first)
+        composer.session.draft.text = "你好"
+        composer.submit()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while transcript.messages.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(transcript.messages.count == 1)
+        #expect(!transcript.view.isHidden)
+        let row = try #require(transcript.tableView.rowView(atRow: 0, makeIfNecessary: false))
+        let animation = row.layer?.animation(forKey: "messageArrival")
+        #expect((animation is CAAnimationGroup) == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    @Test("Sent messages rise and incoming messages fade while following the conversation")
     func arrivalMotion() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -447,12 +509,25 @@ struct NativeChatPresentationTests {
         #expect(initial.layer?.animation(forKey: "messageArrival") == nil)
         messages.append(fixture.message(1))
         controller.update(messages: messages, isLoading: false, reduceMotion: false, reveal: nil)
-        let arrival = try #require(controller.tableView.rowView(atRow: 1, makeIfNecessary: true))
-        #expect(arrival.layer?.animation(forKey: "messageArrival") != nil)
-        messages.append(fixture.message(2))
+        let sent = try #require(controller.tableView.rowView(atRow: 1, makeIfNecessary: true))
+        let send = try #require(sent.layer?.animation(forKey: "messageArrival") as? CAAnimationGroup)
+        let paths = send.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath }
+        #expect(paths == ["transform.translation.y", "opacity"])
+        try await settle(controller.view)
+        var incoming = fixture.message(2)
+        incoming.senderID = "bot"
+        messages.append(incoming)
+        controller.update(messages: messages, isLoading: false, reduceMotion: false, reveal: nil)
+        let arrival = try #require(controller.tableView.rowView(atRow: 2, makeIfNecessary: true))
+        let animation = try #require(arrival.layer?.animation(forKey: "messageArrival") as? CABasicAnimation)
+        #expect(animation.keyPath == "opacity")
+        try await settle(controller.view)
+        var next = fixture.message(3)
+        next.senderID = "bot"
+        messages.append(next)
         controller.update(messages: messages, isLoading: false, reduceMotion: true, reveal: nil)
         try await settle(controller.view)
-        let reduced = try #require(controller.tableView.rowView(atRow: 2, makeIfNecessary: true))
+        let reduced = try #require(controller.tableView.rowView(atRow: 3, makeIfNecessary: true))
         #expect(reduced.layer?.animation(forKey: "messageArrival") == nil)
     }
 
