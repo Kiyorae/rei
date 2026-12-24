@@ -3,12 +3,15 @@ import ReiLogging
 
 /// Application lifetime, windows and the menu bar are owned by AppKit.
 @MainActor
-public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate {
+public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private static let demoModeDefaultsKey = "workspace.demoMode"
     private let appLog = AppLog.standard
     private var workspace: WorkspaceWindowController?
     private var logWindow: NSWindowController?
     private var startupWindow: NSWindowController?
     private var demoTask: Task<Void, Never>?
+    private var isDemoMode = false
+    private weak var demoMenuItem: NSMenuItem?
 
     public override init() {
         super.init()
@@ -17,31 +20,64 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         installMenuBar()
+        let startInDemo =
+            ShowcaseSession.requested(in: ProcessInfo.processInfo.arguments)
+            || UserDefaults.standard.bool(forKey: Self.demoModeDefaultsKey)
         do {
-            let environment: AppEnvironment
-            let showcase: ShowcaseSession?
-            if ShowcaseSession.requested(in: ProcessInfo.processInfo.arguments) {
-                let cache = try FileManager.default.url(
-                    for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-                ).appendingPathComponent("Rei/Showcase", isDirectory: true)
-                let session = try ShowcaseSession(appLog: appLog, cacheDirectory: cache)
-                showcase = session
-                environment = session.environment
-            } else {
-                showcase = nil
-                environment = try AppEnvironment.standard(appLog: appLog)
-            }
+            try openWorkspace(demoMode: startInDemo, preserveFrame: false)
             appLog.record(.environmentLoaded)
-            let controller = WorkspaceWindowController(environment: environment, showcase: showcase)
-            workspace = controller
-            controller.showWindow(nil)
-            controller.window?.makeKeyAndOrderFront(nil)
-            if let showcase { demoTask = Task { await showcase.run() } }
         } catch {
             appLog.record(.environmentLoadFailed(AppLogFailure(error)))
             showStartupFailure(error)
         }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func setDemoMode(_ enabled: Bool) {
+        guard enabled != isDemoMode else { return }
+        UserDefaults.standard.set(enabled, forKey: Self.demoModeDefaultsKey)
+        do {
+            try openWorkspace(demoMode: enabled, preserveFrame: true)
+        } catch {
+            UserDefaults.standard.set(isDemoMode, forKey: Self.demoModeDefaultsKey)
+            NativeUI.error(error, on: workspace?.window)
+        }
+    }
+
+    private func openWorkspace(demoMode: Bool, preserveFrame: Bool) throws {
+        let previousWindow = workspace?.window
+        let previousFrame = preserveFrame ? previousWindow?.frame : nil
+        demoTask?.cancel()
+        demoTask = nil
+
+        let environment: AppEnvironment
+        let showcase: ShowcaseSession?
+        if demoMode {
+            let cache = try FileManager.default.url(
+                for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            ).appendingPathComponent("Rei/Showcase", isDirectory: true)
+            let session = try ShowcaseSession(appLog: appLog, cacheDirectory: cache)
+            showcase = session
+            environment = session.environment
+        } else {
+            showcase = nil
+            environment = try AppEnvironment.standard(appLog: appLog)
+        }
+
+        isDemoMode = demoMode
+        demoMenuItem?.state = demoMode ? .on : .off
+        let controller = WorkspaceWindowController(environment: environment, showcase: showcase)
+        controller.onDemoModeChange = { [weak self] enabled in
+            self?.setDemoMode(enabled)
+        }
+        if let previousFrame {
+            controller.window?.setFrame(previousFrame, display: true)
+        }
+        workspace = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        previousWindow?.close()
+        if let showcase { demoTask = Task { await showcase.run() } }
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -121,11 +157,20 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate {
         add("View", view)
 
         let simulation = NSMenu(title: "Simulation")
+        simulation.delegate = self
+        simulation.autoenablesItems = false
         let connection = ActionMenuItem("Connect / Disconnect", key: "k") { [weak self] in
             self?.workspace?.workspace.sidebar.toggleConnection()
         }
         connection.keyEquivalentModifierMask = [.command, .shift]
         simulation.addItem(connection)
+        let demo = ActionMenuItem("Demo Mode") { [weak self] in
+            guard let self else { return }
+            self.setDemoMode(!self.isDemoMode)
+        }
+        demo.state = isDemoMode ? .on : .off
+        demoMenuItem = demo
+        simulation.addItem(demo)
         add("Simulation", simulation)
 
         let windows = NSMenu(title: "Window")
@@ -145,6 +190,40 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate {
         add("Help", help)
         NSApp.helpMenu = help
         NSApp.mainMenu = bar
+    }
+
+    public func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let demoMenuItem, menu === demoMenuItem.menu else { return }
+        let fixedCount = menu.index(of: demoMenuItem) + 1
+        while menu.numberOfItems > fixedCount { menu.removeItem(at: fixedCount) }
+        guard let showcase = workspace?.showcase else { return }
+        menu.addItem(.separator())
+        let state = NSMenuItem(
+            title: showcase.isPlaying ? "Demo Playing · Every 4 Seconds" : "Demo Paused", action: nil, keyEquivalent: ""
+        )
+        state.isEnabled = false
+        menu.addItem(state)
+        menu.addItem(
+            ActionMenuItem(showcase.isPlaying ? "Pause Demo" : "Resume Demo") { [weak showcase] in
+                guard let showcase else { return }
+                if !showcase.isPlaying { showcase.resumeFollowing() }
+                showcase.isPlaying.toggle()
+            })
+        let follow = ActionMenuItem("Auto-follow") { [weak showcase] in
+            guard let showcase else { return }
+            if showcase.isFollowing {
+                showcase.isFollowing = false
+                showcase.isPlaying = false
+            } else {
+                showcase.resumeFollowing()
+            }
+        }
+        follow.state = showcase.isFollowing ? .on : .off
+        menu.addItem(follow)
+        if let error = showcase.errorMessage ?? showcase.connection.errorMessage {
+            let item = menu.addItem(withTitle: error, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+        }
     }
 
     private func showLogs() {

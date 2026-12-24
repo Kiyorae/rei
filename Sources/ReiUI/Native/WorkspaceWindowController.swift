@@ -315,10 +315,11 @@ final class ContactToolbarView: NSView {
     }
 }
 
-final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NSMenuDelegate {
+final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate {
     let workspace: WorkspaceViewController
     let environment: AppEnvironment
     let showcase: ShowcaseSession?
+    var onDemoModeChange: ((Bool) -> Void)?
     private var settingsController: SettingsWindowController?
     private let contactAvatar = AvatarImageView(name: "Rei", path: nil, size: 30)
     private let contactTitle = NativeUI.label("Rei")
@@ -403,7 +404,9 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
 
     func showSettings(_ tab: ReiSettingsTab = .connection) {
         if settingsController?.window?.isVisible != true {
-            settingsController = SettingsWindowController(environment: environment, tab: tab)
+            settingsController = SettingsWindowController(
+                environment: environment, tab: tab, isDemoMode: showcase != nil,
+                onDemoModeChange: onDemoModeChange)
         }
         settingsController?.select(tab)
         settingsController?.showWindow(nil)
@@ -416,13 +419,11 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        var identifiers: [NSToolbarItem.Identifier] = [
+        [
             .init("sidebar"), .init("new"), .sidebarTrackingSeparator,
             .init("back"), .flexibleSpace, .init("contact"), .flexibleSpace,
+            .init("copyID"), .init("events"), .init("inspector"),
         ]
-        if showcase != nil { identifiers.append(.init("demo")) }
-        identifiers += [.init("copyID"), .init("events"), .init("inspector")]
-        return identifiers
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
@@ -486,17 +487,6 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             button.setButtonType(.pushOnPushOff)
             eventsButton = button
             item.view = button
-        case "demo":
-            let demo = NSMenuToolbarItem(itemIdentifier: identifier)
-            demo.label = "Demo"
-            demo.title = "Demo"
-            demo.toolTip = "Demo playback controls"
-            demo.image = NSImage(systemSymbolName: "play.circle", accessibilityDescription: "Demo")
-            demo.menu = NSMenu(title: "Demo")
-            demo.menu.autoenablesItems = false
-            demo.menu.delegate = self
-            menuNeedsUpdate(demo.menu)
-            return demo
         default: return nil
         }
         if let button = item.view as? NSButton {
@@ -555,35 +545,6 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             window?.subtitle = ""
             copyIDButton?.isEnabled = false
             copyIDButton?.toolTip = "Copy Peer ID"
-        }
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        guard let showcase else { return }
-        let state = NSMenuItem(
-            title: showcase.isPlaying ? "Demo Playing · Every 4 Seconds" : "Demo Paused", action: nil, keyEquivalent: ""
-        )
-        state.isEnabled = false
-        menu.addItem(state)
-        menu.addItem(
-            ActionMenuItem(showcase.isPlaying ? "Pause Demo" : "Resume Demo") {
-                if !showcase.isPlaying { showcase.resumeFollowing() }
-                showcase.isPlaying.toggle()
-            })
-        let follow = ActionMenuItem("Auto-follow") {
-            if showcase.isFollowing {
-                showcase.isFollowing = false
-                showcase.isPlaying = false
-            } else {
-                showcase.resumeFollowing()
-            }
-        }
-        follow.state = showcase.isFollowing ? .on : .off
-        menu.addItem(follow)
-        if let error = showcase.errorMessage ?? showcase.connection.errorMessage {
-            let item = menu.addItem(withTitle: error, action: nil, keyEquivalent: "")
-            item.isEnabled = false
         }
     }
 }
