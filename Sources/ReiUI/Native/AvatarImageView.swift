@@ -32,6 +32,7 @@ final class AvatarImageView: NSImageView {
     init(name: String, path: String?, group: Bool = false, size: CGFloat = 28) {
         displaySize = size
         super.init(frame: .zero)
+        redrawOnSystemColorChange()
         display(name: name, path: path, group: group)
         imageScaling = .scaleProportionallyUpOrDown
         animates = false
@@ -44,9 +45,25 @@ final class AvatarImageView: NSImageView {
     }
 
     func display(name: String, path: String?, group: Bool) {
-        image =
-            path.flatMap { Self.thumbnail(path: $0, size: displaySize) }
-            ?? NSImage(systemSymbolName: group ? "person.3.fill" : "person.fill", accessibilityDescription: nil)
+        if let path, let thumbnail = Self.thumbnail(path: path, size: displaySize) {
+            image = thumbnail
+        } else {
+            let size = NSSize(width: displaySize, height: displaySize)
+            let initial = name.first.map { String($0).uppercased() } ?? "?"
+            image = NSImage(size: size, flipped: false) { rect in
+                NSColor.controlAccentColor.withAlphaComponent(group ? 0.24 : 0.13).setFill()
+                NSBezierPath(ovalIn: rect).fill()
+                let text = NSAttributedString(
+                    string: initial,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: rect.height * 0.46, weight: .semibold),
+                        .foregroundColor: NSColor.labelColor,
+                    ])
+                text.draw(at: NSPoint(x: rect.midX - text.size().width / 2, y: rect.midY - text.size().height / 2))
+                return true
+            }
+            image?.cacheMode = .never
+        }
         setAccessibilityLabel(name)
     }
 

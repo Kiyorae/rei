@@ -243,9 +243,30 @@ enum NativeUI {
         }
     }
 
-    static func animate(_ changes: () -> Void, duration: TimeInterval = 0.22) {
+    enum Motion {
+        case hover, entrance, movement
+
+        var curve: CAMediaTimingFunction {
+            switch self {
+            case .hover: .init(controlPoints: 0.25, 0.1, 0.25, 1)
+            case .entrance: .init(controlPoints: 0.23, 1, 0.32, 1)
+            case .movement: .init(controlPoints: 0.77, 0, 0.175, 1)
+            }
+        }
+
+        var duration: TimeInterval {
+            switch self {
+            case .hover: 0.125
+            case .entrance: 0.18
+            case .movement: 0.24
+            }
+        }
+    }
+
+    static func animate(_ motion: Motion = .entrance, _ changes: () -> Void) {
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : duration
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : motion.duration
+            context.timingFunction = motion.curve
             context.allowsImplicitAnimation = true
             changes()
         }
