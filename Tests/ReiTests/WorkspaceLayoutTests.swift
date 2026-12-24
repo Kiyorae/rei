@@ -15,7 +15,7 @@ struct WorkspaceLayoutTests {
         defer { fixture.remove() }
         let controller = WorkspaceWindowController(environment: fixture.environment, showcase: nil)
         let window = try #require(controller.window)
-        controller.workspace.inspectorItem.isCollapsed = false
+        controller.workspace.setInspectorVisible(true)
         controller.workspace.eventsItem.isCollapsed = true
         layoutOffscreen(window)
         defer { controller.close() }
@@ -41,10 +41,13 @@ struct WorkspaceLayoutTests {
                 ["Settings", "Close Inspector", "Toggle Inspector"].contains($0.accessibilityLabel() ?? "")
             })
         let sidebar = controller.workspace.sidebar.view
+        let search = try #require(descendants(NSSearchField.self, in: sidebar).first)
+        #expect(search.controlSize == .large)
+        #expect(search.bounds.height >= 32)
         let connection = try #require(buttons.first { $0.title.hasPrefix("Milky") })
         let identity = try #require(buttons.first { $0.accessibilityLabel() == "Switch Sending Identity" })
-        #expect(connection.convert(connection.bounds, to: sidebar).midY < 120)
-        #expect(identity.convert(identity.bounds, to: sidebar).midY < 100)
+        #expect(connection.convert(connection.bounds, to: sidebar).midY < 100)
+        #expect(identity.convert(identity.bounds, to: sidebar).midY > sidebar.bounds.height - 200)
     }
 
     @Test("Group and private conversation headers and cards share a readable width after resizing")
@@ -76,21 +79,21 @@ struct WorkspaceLayoutTests {
         }
     }
 
-    @Test("The bottom events pane preserves its filters and leaves sidebar and inspector visibility independent")
+    @Test("The bottom events pane preserves its filters and stacked details switch cleanly without a 3-column sandwich")
     func fullHeightPanes() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let controller = WorkspaceWindowController(environment: fixture.environment, showcase: nil)
         let window = try #require(controller.window)
         let workspace = controller.workspace
-        let inspectorWasVisible = !workspace.inspectorItem.isCollapsed
+        let inspectorWasVisible = workspace.isInspectorVisible
         // Exercise real target/actions with deterministic layout in SwiftPM's
         // non-foreground host. Verify animated pointer interactions in the app.
-        for item in [workspace.sidebarItem, workspace.inspectorItem, workspace.eventsItem] {
+        for item in [workspace.sidebarItem, workspace.eventsItem] {
             item.animations = ["collapsed": NSNull()]
         }
         workspace.sidebarItem.isCollapsed = false
-        workspace.inspectorItem.isCollapsed = false
+        workspace.setInspectorVisible(false)
         let eventsWereVisible = workspace.isEventsVisible
         workspace.setEventsVisible(false)
         layoutOffscreen(window)
@@ -101,37 +104,48 @@ struct WorkspaceLayoutTests {
         }
         let traffic = workspace.events
         let details = try #require(workspace.inspector.children.first { $0 is ConversationDetailsController })
-        #expect(!details.view.isHidden)
         #expect(!workspace.inspector.children.contains { $0 is TrafficViewController })
         let toolbar = try #require(window.toolbar)
         let sidebarToggle = try #require(
             toolbar.items.first { $0.itemIdentifier.rawValue == "sidebar" }?.view as? NSButton)
         let inspectorToggle = try #require(
             toolbar.items.first { $0.itemIdentifier.rawValue == "inspector" }?.view as? NSButton)
+        let backButton = try #require(
+            toolbar.items.first { $0.itemIdentifier.rawValue == "back" }?.view as? NSButton)
         let eventsToggle = try #require(
             toolbar.items.first { $0.itemIdentifier.rawValue == "events" }?.view as? NSButton)
         #expect(eventsToggle.accessibilityLabel() == "Toggle Events")
         #expect(eventsToggle.image != nil)
 
-        for width in [1320.0, 980.0] {
+        for width in [1240.0, 960.0] {
             window.setContentSize(NSSize(width: width, height: 780))
-            try await settlePanes(workspace, eventsVisible: false)
+            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: false)
             let sidebarFrame = workspace.sidebar.view.convert(workspace.sidebar.view.bounds, to: nil)
-            let inspectorFrame = workspace.inspector.view.convert(workspace.inspector.view.bounds, to: nil)
             #expect(sidebarFrame.maxY > window.contentLayoutRect.maxY + 20)
-            #expect(inspectorFrame.maxY > window.contentLayoutRect.maxY + 20)
+            let transcript = try #require(
+                workspace.conversation.children.compactMap { $0 as? TranscriptController }.first)
+            let historyScroll = transcript.scrollView
+            let viewport = historyScroll.convert(historyScroll.bounds, to: nil)
+            #expect(viewport.maxY > window.contentLayoutRect.maxY + 20, "Chat scrolls beneath the toolbar")
+            let document = try #require(historyScroll.documentView)
+            let tableFrame = transcript.tableView.convert(transcript.tableView.bounds, to: document)
+            #expect(tableFrame.minY >= viewport.maxY - window.contentLayoutRect.maxY)
+            let contact = try #require(toolbar.items.first { $0.itemIdentifier.rawValue == "contact" }?.view)
+            #expect(contact.bounds.width > 30 && contact.bounds.height >= 30)
             #expect(sidebarToggle.convert(sidebarToggle.bounds, to: nil).midX < sidebarFrame.maxX)
-            #expect(inspectorToggle.convert(inspectorToggle.bounds, to: nil).midX > inspectorFrame.minX)
+            #expect(!backButton.isEnabled)
             try expectReadableConversation(workspace)
             let conversations = try #require(
                 descendants(NSTableView.self, in: workspace.sidebar.view).first {
                     $0.accessibilityLabel() == "Conversations"
                 })
+            for _ in 0..<50 where conversations.selectedRow < 0 {
+                try await Task.sleep(for: .milliseconds(20))
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
             let scroll = try #require(conversations.enclosingScrollView)
             #expect(abs(scroll.bounds.width - workspace.sidebar.view.bounds.width) < 1)
             #expect(scroll.convert(scroll.bounds, to: nil).maxY <= window.contentLayoutRect.maxY + 1)
-            let inspectorScroll = try #require(descendants(NSScrollView.self, in: details.view).first)
-            #expect(inspectorScroll.convert(inspectorScroll.bounds, to: nil).maxY <= window.contentLayoutRect.maxY + 1)
             window.makeFirstResponder(conversations)
             let selectedRow = try #require(
                 conversations.rowView(atRow: conversations.selectedRow, makeIfNecessary: true))
@@ -144,19 +158,17 @@ struct WorkspaceLayoutTests {
             let sidebarWidth = workspace.sidebar.view.bounds.width
             let windowFrame = window.frame
             try activate(eventsToggle)
-            try await settlePanes(workspace, eventsVisible: true)
+            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: true)
             #expect(workspace.isEventsVisible)
             #expect(eventsToggle.state == .on)
             #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
             #expect(window.frame == windowFrame)
             let eventsFrame = traffic.view.convert(traffic.view.bounds, to: nil)
             let conversationFrame = workspace.conversation.view.convert(workspace.conversation.view.bounds, to: nil)
-            let detailsFrame = workspace.inspector.view.convert(workspace.inspector.view.bounds, to: nil)
             #expect(eventsFrame.minX >= sidebarFrame.maxX)
             #expect(abs(eventsFrame.minX - conversationFrame.minX) < 1)
-            #expect(abs(eventsFrame.maxX - detailsFrame.maxX) < 1)
+            #expect(abs(eventsFrame.maxX - conversationFrame.maxX) < 1)
             #expect(eventsFrame.maxY <= conversationFrame.minY + 1)
-            #expect(eventsFrame.maxY <= detailsFrame.minY + 1)
             #expect(eventsFrame.height > 150)
             #expect(eventsFrame.minY >= 0)
             try expectReadableConversation(workspace)
@@ -172,32 +184,36 @@ struct WorkspaceLayoutTests {
 
             let eventsWidth = traffic.view.bounds.width
             try activate(inspectorToggle)
-            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: true)
-            #expect(workspace.inspectorItem.isCollapsed)
+            try await settlePanes(workspace, inspectorVisible: true, eventsVisible: true)
+            #expect(workspace.isInspectorVisible)
+            #expect(backButton.isEnabled)
+            #expect(!details.view.isHidden)
             #expect(workspace.isEventsVisible)
             #expect(abs(traffic.view.bounds.width - eventsWidth) < 1)
             #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
             #expect(window.frame == windowFrame)
-            try expectReadableConversation(workspace)
-            try activate(inspectorToggle)
-            try await settlePanes(workspace, eventsVisible: true)
-            #expect(!workspace.inspectorItem.isCollapsed)
+            let inspectorScroll = try #require(descendants(NSScrollView.self, in: details.view).first)
+            #expect(inspectorScroll.convert(inspectorScroll.bounds, to: nil).maxY <= window.contentLayoutRect.maxY + 1)
+
+            try activate(backButton)
+            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: true)
+            #expect(!workspace.isInspectorVisible)
+            #expect(!backButton.isEnabled)
             #expect(workspace.isEventsVisible)
-            #expect(!details.view.isHidden)
             #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
             #expect(window.frame == windowFrame)
+            try expectReadableConversation(workspace)
 
             let close = try #require(
                 descendants(NSButton.self, in: traffic.view).first { $0.accessibilityLabel() == "Close Events" })
             try activate(close)
-            try await settlePanes(workspace, eventsVisible: false)
+            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: false)
             #expect(!workspace.isEventsVisible)
             #expect(eventsToggle.state == .off)
-            #expect(!workspace.inspectorItem.isCollapsed)
             #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
             #expect(window.frame == windowFrame)
             try activate(eventsToggle)
-            try await settlePanes(workspace, eventsVisible: true)
+            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: true)
             #expect(workspace.isEventsVisible)
             #expect(eventsToggle.state == .on)
             #expect(workspace.events === traffic)
@@ -207,26 +223,28 @@ struct WorkspaceLayoutTests {
             #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
             #expect(window.frame == windowFrame)
             workspace.setEventsVisible(false)
-            try await settlePanes(workspace, eventsVisible: false)
+            try await settlePanes(workspace, inspectorVisible: false, eventsVisible: false)
 
             for _ in 0..<3 {
                 try activate(sidebarToggle)
-                try await settlePanes(workspace, sidebarVisible: false, eventsVisible: false)
+                try await settlePanes(workspace, sidebarVisible: false, inspectorVisible: false, eventsVisible: false)
                 try expectReadableConversation(workspace)
                 #expect(window.frame == windowFrame)
                 try activate(sidebarToggle)
-                try await settlePanes(workspace, eventsVisible: false)
+                try await settlePanes(workspace, inspectorVisible: false, eventsVisible: false)
                 try expectReadableConversation(workspace)
                 #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
                 #expect(window.frame == windowFrame)
             }
         }
-        for item in [workspace.sidebarItem, workspace.inspectorItem] { item.isCollapsed = true }
+        workspace.sidebarItem.isCollapsed = true
+        workspace.setInspectorVisible(false)
         try await settlePanes(workspace, sidebarVisible: false, inspectorVisible: false, eventsVisible: false)
-        for item in [workspace.sidebarItem, workspace.inspectorItem] { item.isCollapsed = false }
-        try await settlePanes(workspace, eventsVisible: false)
+        workspace.sidebarItem.isCollapsed = false
+        workspace.setInspectorVisible(true)
+        try await settlePanes(workspace, inspectorVisible: true, eventsVisible: false)
         #expect(!workspace.sidebarItem.isCollapsed)
-        #expect(!workspace.inspectorItem.isCollapsed)
+        #expect(workspace.isInspectorVisible)
         #expect(!workspace.isEventsVisible)
         #expect(!details.view.isHidden)
     }
@@ -240,7 +258,7 @@ struct WorkspaceLayoutTests {
         let window = try #require(controller.window)
         let eventsWereVisible = workspace.isEventsVisible
         workspace.sidebarItem.isCollapsed = false
-        workspace.inspectorItem.isCollapsed = false
+        workspace.setInspectorVisible(false)
         workspace.eventsItem.isCollapsed = false
         window.setContentSize(NSSize(width: 1320, height: 820))
         layoutOffscreen(window)
@@ -248,25 +266,16 @@ struct WorkspaceLayoutTests {
             workspace.setEventsVisible(eventsWereVisible)
             controller.close()
         }
-        try await settlePanes(workspace, eventsVisible: true)
+        try await settlePanes(workspace, inspectorVisible: false, eventsVisible: true)
 
         for width in [280.0, 240.0] {
             try await dragDivider(
                 workspace.splitView, to: width, pane: workspace.sidebar.view, expectedThickness: width, in: window)
             try expectReadableConversation(workspace)
         }
-        for width in [380.0, 330.0] {
-            let split = workspace.content.splitView
-            let contentFrame = workspace.conversation.view.convert(workspace.conversation.view.bounds, to: split)
-            let position = contentFrame.maxX + workspace.inspector.view.bounds.width - width
-            try await dragDivider(
-                split, to: position,
-                pane: workspace.inspector.view, expectedThickness: width, in: window)
-            try expectReadableConversation(workspace)
-        }
         for height in [260.0, 340.0] {
             let split = workspace.workbench.splitView
-            let contentFrame = workspace.content.view.convert(workspace.content.view.bounds, to: split)
+            let contentFrame = workspace.detailStack.view.convert(workspace.detailStack.view.bounds, to: split)
             let position = contentFrame.maxY + workspace.events.view.bounds.height - height
             try await dragDivider(
                 split, to: position,
@@ -341,7 +350,7 @@ struct WorkspaceLayoutTests {
                     for eventsVisible in [false, true] {
                         let workspace = WorkspaceViewController(environment: fixture.environment, showcase: nil)
                         workspace.sidebarItem.isCollapsed = false
-                        workspace.inspectorItem.isCollapsed = !inspectorVisible
+                        workspace.setInspectorVisible(inspectorVisible)
                         workspace.eventsItem.isCollapsed = !eventsVisible
                         try await render(
                             workspace, size: CGSize(width: width, height: 780),
@@ -349,18 +358,22 @@ struct WorkspaceLayoutTests {
                                 "workspace-\(Int(width))-\(scheme == .aqua ? "light" : "dark")-\(inspectorVisible ? "details" : "chat")\(eventsVisible ? "-events" : "")",
                             scheme: scheme, inspectorVisible: inspectorVisible, eventsVisible: eventsVisible
                         )
-                        let composer = try #require(
-                            workspace.conversation.children.compactMap { $0 as? ComposerViewController }.first)
-                        #expect(composer.view.bounds.width <= 821)
-                        #expect(
-                            abs(composer.view.bounds.width - min(820, workspace.conversation.view.bounds.width - 48))
-                                < 1)
-                        #expect(composer.view.bounds.height >= 40)
-                        #expect(composer.view.bounds.height <= 60)
-                        let glass = descendants(NSGlassEffectView.self, in: composer.view)
-                        #expect(glass.count == 1)
-                        let frame = composer.view.convert(composer.view.bounds, to: workspace.conversation.view)
-                        #expect(workspace.conversation.view.bounds.contains(frame))
+                        if !inspectorVisible {
+                            let composer = try #require(
+                                workspace.conversation.children.compactMap { $0 as? ComposerViewController }.first)
+                            #expect(composer.view.bounds.width <= 821)
+                            #expect(
+                                abs(
+                                    composer.view.bounds.width - min(820, workspace.conversation.view.bounds.width - 48)
+                                )
+                                    < 1)
+                            #expect(composer.view.bounds.height >= 40)
+                            #expect(composer.view.bounds.height <= 60)
+                            let glass = descendants(NSGlassEffectView.self, in: composer.view)
+                            #expect(glass.count == 1)
+                            let frame = composer.view.convert(composer.view.bounds, to: workspace.conversation.view)
+                            #expect(workspace.conversation.view.bounds.contains(frame))
+                        }
                     }
                 }
             }
@@ -380,7 +393,7 @@ struct WorkspaceLayoutTests {
         window.setContentSize(size)
         if let workspace = controller as? WorkspaceViewController, let inspectorVisible {
             workspace.sidebarItem.isCollapsed = false
-            workspace.inspectorItem.isCollapsed = !inspectorVisible
+            workspace.setInspectorVisible(inspectorVisible)
             if let eventsVisible { workspace.eventsItem.isCollapsed = !eventsVisible }
         }
         layoutOffscreen(window)
@@ -391,7 +404,7 @@ struct WorkspaceLayoutTests {
         try await Task.sleep(for: .milliseconds(200))
         view.layoutSubtreeIfNeeded()
         if let workspace = controller as? WorkspaceViewController, let inspectorVisible {
-            #expect(workspace.inspectorItem.isCollapsed == !inspectorVisible)
+            #expect(workspace.isInspectorVisible == inspectorVisible)
             if let eventsVisible {
                 #expect(workspace.isEventsVisible == eventsVisible)
                 if eventsVisible {
@@ -468,16 +481,14 @@ struct WorkspaceLayoutTests {
         let leading =
             workspace.sidebarItem.isCollapsed
             ? viewport.minX : workspace.sidebar.view.convert(workspace.sidebar.view.bounds, to: nil).maxX
-        let trailing =
-            workspace.inspectorItem.isCollapsed
-            ? viewport.maxX : workspace.inspector.view.convert(workspace.inspector.view.bounds, to: nil).minX
+        let trailing = viewport.maxX
         let conversation = workspace.conversation
         let transcript = try #require(conversation.children.compactMap { $0 as? TranscriptController }.first)
         let composer = try #require(conversation.children.compactMap { $0 as? ComposerViewController }.first)
         for content in [conversation.view, transcript.scrollView.contentView, composer.view] {
             let frame = content.convert(content.bounds, to: nil)
             #expect(frame.minX >= leading - 1, "Conversation content must remain clear of the sidebar")
-            #expect(frame.maxX <= trailing + 1, "Conversation content must remain clear of the inspector")
+            #expect(frame.maxX <= trailing + 1, "Conversation content must remain inside the window")
             #expect(frame.width > 300, "Pane changes must retain a usable conversation width")
         }
         let composerFrame = composer.view.convert(composer.view.bounds, to: nil)
@@ -487,7 +498,7 @@ struct WorkspaceLayoutTests {
     }
 
     private func settlePanes(
-        _ workspace: WorkspaceViewController, sidebarVisible: Bool = true, inspectorVisible: Bool = true,
+        _ workspace: WorkspaceViewController, sidebarVisible: Bool = true, inspectorVisible: Bool = false,
         eventsVisible: Bool
     ) async throws {
         let clock = ContinuousClock()
@@ -499,14 +510,13 @@ struct WorkspaceLayoutTests {
         while clock.now < deadline {
             workspace.view.window?.contentView?.layoutSubtreeIfNeeded()
             let viewport = workspace.view.convert(workspace.view.bounds, to: nil)
-            var panes = [workspace.conversation.view]
+            var panes = [inspectorVisible ? workspace.inspector.view : workspace.conversation.view]
             if sidebarVisible { panes.append(workspace.sidebar.view) }
-            if inspectorVisible { panes.append(workspace.inspector.view) }
             if eventsVisible { panes.append(workspace.events.view) }
             let frames = panes.map { $0.convert($0.bounds, to: nil) }
             let visibilityMatches =
                 workspace.sidebarItem.isCollapsed == !sidebarVisible
-                && workspace.inspectorItem.isCollapsed == !inspectorVisible
+                && workspace.isInspectorVisible == inspectorVisible
                 && workspace.isEventsVisible == eventsVisible
             let framesFit = frames.allSatisfy { !$0.isEmpty && $0.minY >= 0 && viewport.contains($0) }
             if visibilityMatches && framesFit && frames == previousFrames {

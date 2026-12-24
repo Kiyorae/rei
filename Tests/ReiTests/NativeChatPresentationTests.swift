@@ -636,27 +636,25 @@ struct NativeChatPresentationTests {
         try await settle(controller.view)
         #expect(controller.splitViewItems.count == 2)
         #expect(controller.workbench.splitViewItems.count == 2)
-        #expect(controller.content.splitViewItems.count == 2)
         #expect(!controller.workbench.splitView.isVertical)
-        #expect(controller.content.splitView.isVertical)
         let inspector = controller.inspector
         let events = controller.events
         controller.sidebarItem.isCollapsed = true
-        controller.inspectorItem.isCollapsed = true
+        controller.setInspectorVisible(false)
         controller.eventsItem.isCollapsed = true
         #expect(controller.sidebarItem.isCollapsed)
-        #expect(controller.inspectorItem.isCollapsed)
+        #expect(!controller.isInspectorVisible)
         #expect(!controller.isEventsVisible)
         controller.sidebarItem.isCollapsed = false
-        controller.inspectorItem.isCollapsed = false
+        controller.setInspectorVisible(true)
         controller.eventsItem.isCollapsed = false
         try await settle(controller.view)
         #expect(!controller.sidebarItem.isCollapsed)
-        #expect(!controller.inspectorItem.isCollapsed)
+        #expect(controller.isInspectorVisible)
         #expect(controller.isEventsVisible)
         #expect(controller.inspector === inspector)
         #expect(controller.events === events)
-        #expect(controller.conversation.view.bounds.width >= 400)
+        #expect(controller.detailStack.view.bounds.width >= 400)
     }
 
     @Test("List content follows item identities when section rows move and disappear")

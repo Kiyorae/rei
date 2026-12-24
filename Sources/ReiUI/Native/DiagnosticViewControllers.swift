@@ -105,7 +105,8 @@ final class TrafficViewController: NSViewController {
         updateFilter()
         search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let searchWidth = search.widthAnchor.constraint(equalToConstant: 320)
-        searchWidth.priority = .init(489)
+        // Let the event search field shrink before changing the conversation sidebar width.
+        searchWidth.priority = .init(450)
         NSLayoutConstraint.activate([
             searchWidth,
             search.widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
