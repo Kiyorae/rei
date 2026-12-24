@@ -9,7 +9,9 @@ private struct SidebarItem: Identifiable, Equatable {
     var chat: Chat?
     var request: PendingRequest?
     var avatar: String?
+    var timestamp: Date?
     var isHeader = false
+    var isCurrent = false
 }
 
 private final class SidebarSectionView: NSView {
@@ -19,7 +21,7 @@ private final class SidebarSectionView: NSView {
         heading.font = .systemFont(ofSize: 11, weight: .semibold)
         let countLabel = NativeUI.label(count, secondary: true)
         countLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        countLabel.textColor = .tertiaryLabelColor
+        countLabel.textColor = .secondaryLabelColor
         let row = NativeUI.row([heading, NativeUI.spacer(), countLabel])
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
@@ -38,32 +40,84 @@ private final class SidebarConversationRow: NSTableCellView {
     static let rowID = NSUserInterfaceItemIdentifier("SidebarConversation")
     private let titleLabel = NativeUI.label("")
     private let previewLabel = NativeUI.label("", style: .caption1, secondary: true)
-    private let avatar = AvatarImageView(name: "", path: nil, size: 24)
+    private let timeLabel = NativeUI.label("", style: .caption1, secondary: true)
+    private let avatar = AvatarImageView(name: "", path: nil, size: 40)
+    private var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
+    private var tracking: NSTrackingArea?
 
     init() {
         super.init(frame: .zero)
+        redrawOnSystemColorChange()
         identifier = Self.rowID
-        for label in [titleLabel, previewLabel] {
+        for label in [titleLabel, previewLabel, timeLabel] {
+            label.isSelectable = false
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
         textField = titleLabel
-        let labels = NativeUI.column([titleLabel, previewLabel], spacing: 3)
-        titleLabel.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
+        timeLabel.font = .systemFont(ofSize: 10)
+        timeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let headline = NativeUI.row([titleLabel, timeLabel], spacing: 4)
+        previewLabel.font = .systemFont(ofSize: 12)
+        previewLabel.maximumNumberOfLines = 2
+        previewLabel.cell?.wraps = true
+        previewLabel.lineBreakMode = .byWordWrapping
+        previewLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let labels = NativeUI.column([headline, previewLabel], spacing: 3)
+        headline.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
         previewLabel.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
         let row = NativeUI.row([avatar, labels], spacing: 10)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
+    // Let the table handle the entire row, including the preview and timestamp.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private var isCurrent = false
+
+    override var allowsVibrancy: Bool { false }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isHovered && !isCurrent else { return }
+        let rect = bounds.insetBy(dx: 2, dy: 1)
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 11, yRadius: 11).fill()
+    }
+
     func display(_ item: SidebarItem) {
+        isCurrent = item.isCurrent
+        needsDisplay = true
+        titleLabel.font = .systemFont(ofSize: 13, weight: isCurrent ? .semibold : .medium)
         titleLabel.stringValue = item.title
         previewLabel.stringValue = item.detail
+        timeLabel.stringValue =
+            item.timestamp.map { date in
+                if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+                return date.formatted(.dateTime.month(.twoDigits).day(.twoDigits))
+            } ?? ""
+        timeLabel.isHidden = item.timestamp == nil
         avatar.display(name: item.title, path: item.avatar, group: item.chat?.scene == .group)
         setAccessibilityLabel(item.title + ". " + item.detail)
     }
@@ -75,7 +129,7 @@ private final class SidebarConversationRow: NSTableCellView {
 final class SidebarViewController: NSViewController {
     private let environment: AppEnvironment
     private let showcase: ShowcaseSession?
-    private let search = SearchField("Search conversations")
+    private let search = SearchField("Search")
     private let connection = ActionButton("Not Connected", action: {})
     private let connectionIndicator = NSImageView()
     private let identity = ActionButton("Sending Identity", action: {})
@@ -83,8 +137,7 @@ final class SidebarViewController: NSViewController {
     private let avatarContainer = NSView()
     private var displayedUser: User?
     private let emptyTitle = NativeUI.label("No conversations yet", secondary: true)
-    private let emptyDetail = NativeUI.label(
-        "Create a persona or group to get started.", style: .caption1, secondary: true)
+    private let emptyDetail = NativeUI.label("Try a different name or ID.", style: .caption1, secondary: true)
     private lazy var emptyState = NativeUI.column([emptyTitle, emptyDetail], spacing: 6)
     private lazy var list = ItemListController<SidebarItem> { table, item in
         if item.isHeader { return SidebarSectionView(title: item.title, count: item.detail) }
@@ -96,10 +149,13 @@ final class SidebarViewController: NSViewController {
     }
     private var query = ""
     private var observation: ModelObservation?
+    private let selectionIndicator = SpringSelectionIndicator(showAccentBar: false)
+    private var highlightedChatID: String?
     var createUser: (() -> Void)?
     var addFriend: (() -> Void)?
     var createGroup: (() -> Void)?
     var showSettings: (() -> Void)?
+    var onSelectChat: ((Chat) -> Void)?
     var inspect: ((Chat, ConversationInspectorSection) -> Void)?
 
     init(environment: AppEnvironment, showcase: ShowcaseSession?) {
@@ -115,50 +171,25 @@ final class SidebarViewController: NSViewController {
         // Let the split item supply the system glass without layering a
         // second window-background material over its native light response.
         view = NSView()
-        let new = ActionButton("", symbol: "square.and.pencil") { [weak self] in self?.showNewMenu() }
-        new.isBordered = false
-        new.imagePosition = .imageOnly
-        new.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        new.contentTintColor = .secondaryLabelColor
-        new.toolTip = "New persona, friend or group"
-        new.setAccessibilityLabel("New Persona, Friend or Group")
-        NSLayoutConstraint.activate([
-            new.widthAnchor.constraint(equalToConstant: 28),
-            new.heightAnchor.constraint(equalToConstant: 28),
-        ])
-        let brand = NativeUI.label("Rei")
-        brand.font = .systemFont(ofSize: 22, weight: .semibold)
-        let heading = NativeUI.row([brand, NativeUI.spacer(), new])
-        search.font = .systemFont(ofSize: 13)
-        search.controlSize = .regular
+        search.controlSize = .large
+        search.font = .systemFont(ofSize: 14)
+        search.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
         search.onChange = { [weak self] query in
             self?.query = query
             self?.refresh()
         }
-        connection.onAction = { [weak self] in self?.toggleConnection() }
-        connection.isBordered = false
-        connection.alignment = .left
-        connection.font = .systemFont(ofSize: 11)
-        connection.contentTintColor = .secondaryLabelColor
-        connection.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        connectionIndicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
-        connectionIndicator.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 6, weight: .regular)
-        NSLayoutConstraint.activate([
-            connectionIndicator.widthAnchor.constraint(equalToConstant: 8),
-            connectionIndicator.heightAnchor.constraint(equalToConstant: 8),
-        ])
         identity.onAction = { [weak self] in self?.showIdentityMenu() }
         identity.isBordered = false
         identity.alignment = .left
-        identity.font = .systemFont(ofSize: 13, weight: .medium)
+        identity.font = .systemFont(ofSize: 13, weight: .semibold)
         identity.setAccessibilityLabel("Switch Sending Identity")
         identity.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         identity.setContentHuggingPriority(.defaultLow, for: .horizontal)
         identityDetail.font = .systemFont(ofSize: 11)
         identityDetail.maximumNumberOfLines = 1
         identityDetail.lineBreakMode = .byTruncatingTail
-        avatarContainer.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        avatarContainer.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        avatarContainer.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        avatarContainer.heightAnchor.constraint(equalToConstant: 36).isActive = true
         let accountMenu = ActionButton("", symbol: "chevron.up.chevron.down") { [weak self] in
             self?.showIdentityMenu()
         }
@@ -169,42 +200,78 @@ final class SidebarViewController: NSViewController {
         accountMenu.setAccessibilityLabel("Account Menu")
         accountMenu.widthAnchor.constraint(equalToConstant: 24).isActive = true
         accountMenu.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        let identityLabels = NativeUI.column([identity, identityDetail], spacing: 0)
+        let identityLabels = NativeUI.column([identity, identityDetail], spacing: 1)
         identity.widthAnchor.constraint(equalTo: identityLabels.widthAnchor).isActive = true
         identityDetail.widthAnchor.constraint(equalTo: identityLabels.widthAnchor).isActive = true
-        let userStatus = NativeUI.row([avatarContainer, identityLabels, accountMenu], spacing: 8)
+        let userStatus = NativeUI.row([avatarContainer, identityLabels, accountMenu], spacing: 10)
+        userStatus.edgeInsets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 4)
+        userStatus.setContentHuggingPriority(.init(1), for: .horizontal)
+        userStatus.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         userStatus.setAccessibilityLabel("Current User")
-        let connectionStatus = NativeUI.row([connectionIndicator, connection, NativeUI.spacer()], spacing: 6)
+
+        connection.onAction = { [weak self] in self?.toggleConnection() }
+        connection.isBordered = false
+        connection.alignment = .left
+        connection.font = .systemFont(ofSize: 11, weight: .medium)
+        connection.contentTintColor = .secondaryLabelColor
+        connection.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        connectionIndicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        connectionIndicator.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 6, weight: .regular)
+        NSLayoutConstraint.activate([
+            connectionIndicator.widthAnchor.constraint(equalToConstant: 8),
+            connectionIndicator.heightAnchor.constraint(equalToConstant: 8),
+        ])
+        let settingsButton = ActionButton("", symbol: "gearshape") { [weak self] in
+            self?.showSettings?()
+        }
+        settingsButton.isBordered = false
+        settingsButton.imagePosition = .imageOnly
+        settingsButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        settingsButton.contentTintColor = .secondaryLabelColor
+        settingsButton.toolTip = "Settings (⌘,)"
+        settingsButton.setAccessibilityLabel("Open Settings")
+        NSLayoutConstraint.activate([
+            settingsButton.widthAnchor.constraint(equalToConstant: 24),
+            settingsButton.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        let connectionStatus = NativeUI.row(
+            [connectionIndicator, connection, NativeUI.spacer(), settingsButton], spacing: 6)
         let separator = NSBox()
         separator.boxType = .separator
-        let footer = NativeUI.column([separator, userStatus, connectionStatus], spacing: 10)
-        footer.setCustomSpacing(14, after: separator)
+        let footer = NativeUI.column([separator, connectionStatus], spacing: 8)
         for child in footer.arrangedSubviews {
             child.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
         }
         addChild(list)
-        let column = NativeUI.column([heading, search, list.view, footer], spacing: 16)
+        let column = NativeUI.column([search, userStatus, list.view, footer], spacing: 8)
         column.alignment = .centerX
-        column.setCustomSpacing(20, after: heading)
-        column.setCustomSpacing(8, after: search)
-        column.edgeInsets = NSEdgeInsets(top: 20, left: 0, bottom: 16, right: 0)
+        column.setCustomSpacing(10, after: search)
+        column.setCustomSpacing(6, after: userStatus)
+        column.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 10, right: 0)
         NativeUI.embed(column, in: view, respectingSafeArea: true)
         for child in column.arrangedSubviews {
-            child.widthAnchor.constraint(equalTo: column.widthAnchor, constant: child === list.view ? 0 : -32)
-                .isActive = true
+            let inset: CGFloat = child === list.view ? 0 : -24
+            child.widthAnchor.constraint(equalTo: column.widthAnchor, constant: inset).isActive = true
         }
         list.view.setContentHuggingPriority(.init(1), for: .vertical)
         list.tableView.style = .sourceList
+        list.tableView.selectionHighlightStyle = .none
         list.tableView.intercellSpacing = NSSize(width: 0, height: 2)
         list.tableView.setAccessibilityLabel("Conversations")
-        list.rowHeight = { $0.isHeader ? 34 : 48 }
+        list.onSelectionApplied = { [weak self] in self?.updateSelectionIndicator() }
+        list.tableView.addSubview(selectionIndicator, positioned: .below, relativeTo: nil)
+        list.rowHeight = { $0.isHeader ? 28 : 66 }
         list.allowsSelection = { !$0.isHeader && $0.chat != nil }
         list.onSelect = { [weak self] item in
+            self?.updateSelectionIndicator()
             guard let chat = item?.chat else { return }
             self?.environment.selectChat(chat)
+            self?.onSelectChat?(chat)
         }
         list.menuForItem = { [weak self] item in self?.menu(for: item) ?? NSMenu() }
         emptyTitle.font = .systemFont(ofSize: 13, weight: .medium)
+        emptyTitle.alignment = .center
+        emptyDetail.alignment = .center
         emptyDetail.font = .systemFont(ofSize: 12)
         emptyState.translatesAutoresizingMaskIntoConstraints = false
         list.view.addSubview(emptyState)
@@ -216,6 +283,28 @@ final class SidebarViewController: NSViewController {
             emptyDetail.widthAnchor.constraint(equalTo: emptyState.widthAnchor),
         ])
         observation = ModelObservation { [weak self] in self?.refresh() }
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        updateSelectionIndicator()
+    }
+
+    private func updateSelectionIndicator() {
+        let index = list.tableView.selectedRow
+        guard let selectedID = list.selectedID else {
+            selectionIndicator.hide()
+            highlightedChatID = nil
+            return
+        }
+        let target = list.tableView.frameOfCell(atColumn: 0, row: index).insetBy(dx: 2, dy: 1)
+        guard !target.isEmpty else { return }
+        if selectionIndicator.superview !== list.tableView {
+            list.tableView.addSubview(selectionIndicator, positioned: .below, relativeTo: nil)
+        }
+        let changed = highlightedChatID != nil && highlightedChatID != selectedID
+        highlightedChatID = selectedID
+        selectionIndicator.move(to: target, animated: changed)
     }
 
     private func refresh() {
@@ -260,14 +349,14 @@ final class SidebarViewController: NSViewController {
                 return SidebarItem(
                     id: chat.id, title: environment.conversationTitle(for: chat),
                     detail: summary.map(environment.conversationPreview) ?? "No messages yet", chat: chat,
-                    avatar: environment.conversationAvatar(for: chat))
+                    avatar: environment.conversationAvatar(for: chat), timestamp: summary?.lastMessage.time,
+                    isCurrent: chat == environment.selectedChat)
             }
         }
         list.update(entries, selection: environment.selectedChat?.id)
         emptyState.isHidden = !entries.isEmpty
         emptyTitle.stringValue = query.isEmpty ? "No conversations yet" : "No results"
-        emptyDetail.stringValue =
-            query.isEmpty ? "Create a persona or group to get started." : "Try a different name or ID."
+        emptyDetail.isHidden = query.isEmpty
         let user = environment.users.first { $0.id == environment.activeUserID }
         identity.title = user?.displayName ?? "Choose a Persona"
         identity.toolTip = user?.sign
@@ -282,7 +371,7 @@ final class SidebarViewController: NSViewController {
             displayedUser = user
             for child in avatarContainer.subviews { child.removeFromSuperview() }
             NativeUI.embed(
-                AvatarImageView(name: user?.displayName ?? "No active identity", path: user?.avatar, size: 32),
+                AvatarImageView(name: user?.displayName ?? "No active identity", path: user?.avatar, size: 36),
                 in: avatarContainer)
         }
         if let showcase {
@@ -340,7 +429,7 @@ final class SidebarViewController: NSViewController {
         return "\(Int(milliseconds.rounded())) ms"
     }
 
-    private func showNewMenu() {
+    func showNewMenu(relativeTo anchor: NSView? = nil) {
         let menu = NSMenu()
         let persona = ActionMenuItem("New Persona…") { [weak self] in self?.createUser?() }
         persona.image = NSImage(systemSymbolName: "person.badge.plus", accessibilityDescription: nil)
@@ -351,7 +440,11 @@ final class SidebarViewController: NSViewController {
         let group = ActionMenuItem("New Group…") { [weak self] in self?.createGroup?() }
         group.image = NSImage(systemSymbolName: "person.2", accessibilityDescription: nil)
         menu.addItem(group)
-        menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.width - 35, y: view.bounds.height - 35), in: view)
+        if let anchor {
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
+        } else {
+            menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.width - 35, y: view.bounds.height - 35), in: view)
+        }
     }
 
     private func menu(for item: SidebarItem) -> NSMenu {

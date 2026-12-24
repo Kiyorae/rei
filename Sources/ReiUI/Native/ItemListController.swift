@@ -5,6 +5,11 @@ final class ItemListController<Item: Identifiable & Equatable>: NSViewController
 where Item.ID: Hashable & Sendable {
     let tableView = NSTableView()
     let scrollView = NSScrollView()
+    var onSelectionApplied: (() -> Void)?
+    var selectedID: Item.ID? {
+        guard tableView.selectedRow >= 0 else { return nil }
+        return dataSource.itemIdentifier(forRow: tableView.selectedRow)
+    }
     var onSelect: ((Item?) -> Void)?
     var menuForItem: ((Item) -> NSMenu)?
     var allowsSelection: (Item) -> Bool = { _ in true }
@@ -108,6 +113,7 @@ where Item.ID: Hashable & Sendable {
             tableView.deselectAll(nil)
         }
         isApplying = previous
+        onSelectionApplied?()
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
