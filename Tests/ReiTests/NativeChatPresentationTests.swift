@@ -810,7 +810,7 @@ struct NativeChatPresentationTests {
         #expect(submissions == 1)
     }
 
-    @Test("Native settings fit both appearances, preserve drafts across sidebar pages, and validate before saving")
+    @Test("Native settings fit both appearances, preserve drafts across toolbar pages, and validate before saving")
     func settingsDrafts() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -821,19 +821,18 @@ struct NativeChatPresentationTests {
         layoutOffscreen(window)
         defer { settings.close() }
         let content = try #require(window.contentView)
-        let split = try #require(window.contentViewController as? NSSplitViewController)
-        let pages = try #require(
-            descendants(NSTableView.self, in: content).first { $0.accessibilityLabel() == "Settings Pages" })
-        #expect(pages.numberOfRows == 3)
-        for size in [NSSize(width: 900, height: 680), NSSize(width: 780, height: 560)] {
+        let toolbar = try #require(window.toolbar)
+        let pages = settings.toolbarSelectableItemIdentifiers(toolbar)
+        try #require(pages.count == 3)
+        for size in [NSSize(width: 620, height: 720), NSSize(width: 540, height: 480)] {
             window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 window.appearance = NSAppearance(named: appearance)
                 for (index, name) in ["connection", "personas", "about"].enumerated() {
-                    pages.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                    settings.select([ReiSettingsTab.connection, .roles, .about][index])
                     try await settle(content)
-                    #expect(pages.selectedRow == index)
-                    let detail = split.splitViewItems[1].viewController.view
+                    #expect(toolbar.selectedItemIdentifier == pages[index])
+                    let detail = content
                     let scroll = try #require(descendants(NSScrollView.self, in: detail).first)
                     #expect(scroll.bounds.height > 200, "Settings retain a usable scrolling area at minimum size")
                     #expect(abs(scroll.documentVisibleRect.minY) < 1, "Each settings page begins at its first section")
@@ -848,9 +847,7 @@ struct NativeChatPresentationTests {
                     }
                     for choice in descendants(NSPopUpButton.self, in: detail) {
                         #expect(choice.bounds.width <= 280)
-                        #expect(
-                            choice.alignmentRect(forFrame: choice.bounds).width <= choice.intrinsicContentSize.width + 1
-                        )
+                        #expect(abs(choice.bounds.width - 240) <= 2)
                     }
                     try snapshot(
                         content,
@@ -858,16 +855,16 @@ struct NativeChatPresentationTests {
                 }
             }
         }
-        pages.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        settings.select(.roles)
         #expect(descendants(NSTextField.self, in: content).allSatisfy { $0.placeholderString != "Host" })
-        pages.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settings.select(.connection)
         let fields = descendants(NSTextField.self, in: content)
         let host = try #require(fields.first { $0.placeholderString == "Host" })
         let port = try #require(fields.first { $0.placeholderString == "Port" })
         host.stringValue = "192.0.2.10"
         port.stringValue = "0"
-        pages.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        pages.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settings.select(.roles)
+        settings.select(.connection)
         #expect(
             descendants(NSTextField.self, in: content).first { $0.placeholderString == "Host" }?.stringValue
                 == "192.0.2.10")
@@ -876,7 +873,7 @@ struct NativeChatPresentationTests {
         #expect(fixture.environment.settings.host == initialHost)
         #expect(fixture.environment.settings.port == initialPort)
         settings.select(.about)
-        #expect(pages.selectedRow == 2)
+        #expect(toolbar.selectedItemIdentifier == pages[2])
         let done = try #require(descendants(ActionButton.self, in: content).first { $0.title == "Done" })
         try activate(done)
         #expect(fixture.environment.settings.host == initialHost)

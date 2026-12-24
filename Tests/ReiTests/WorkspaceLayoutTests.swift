@@ -202,7 +202,7 @@ struct WorkspaceLayoutTests {
         #expect(!details.view.isHidden)
     }
 
-    @Test("Native divider dragging resizes every workspace, diagnostic, and settings pane without resizing its window")
+    @Test("Native divider dragging resizes workspace and diagnostic panes without resizing its window")
     func dividerDragging() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -249,18 +249,6 @@ struct WorkspaceLayoutTests {
             try await dragDivider(
                 eventsSplit.splitView, to: width, pane: eventsSplit.splitViewItems[0].viewController.view,
                 expectedThickness: width, in: window)
-        }
-
-        let settings = SettingsWindowController(environment: fixture.environment, tab: .connection)
-        let settingsWindow = try #require(settings.window)
-        layoutOffscreen(settingsWindow)
-        defer { settings.close() }
-        let settingsSplit = try #require(settingsWindow.contentViewController as? NSSplitViewController)
-        settingsWindow.contentView?.layoutSubtreeIfNeeded()
-        for width in [280.0, 220.0] {
-            try await dragDivider(
-                settingsSplit.splitView, to: width, pane: settingsSplit.splitViewItems[0].viewController.view,
-                expectedThickness: width, in: settingsWindow)
         }
 
         let logs = LogConsoleController(log: fixture.environment.appLog)

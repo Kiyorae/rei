@@ -21,50 +21,39 @@ final class AboutViewController: NSViewController {
         let logo = LogoSpinButton()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let appName = NativeUI.label("Rei for macOS")
-        appName.font = .systemFont(ofSize: 17, weight: .semibold)
-        let hero = NativeUI.row([
-            logo,
-            textColumn(
-                [
-                    appName,
-                    supportingLabel("Version \(version) (\(build))"),
-                    supportingLabel("AppKit · SwiftData", style: .caption1),
-                    NativeUI.label(
-                        "A local protocol simulator and conversation workspace for developing and debugging chat bots."),
-                ], spacing: 3),
-        ])
-        let links = NativeUI.row([
+        let links = [
             link("Project Homepage", "https://github.com/Kiyorae/rei"),
-            link("AGPL-3.0", "https://www.gnu.org/licenses/agpl-3.0.html"), NativeUI.spacer(),
-        ])
-        let intro = NativeUI.column([hero, links], spacing: 10)
-        for child in intro.arrangedSubviews {
-            child.widthAnchor.constraint(equalTo: intro.widthAnchor).isActive = true
-        }
-        var sections: [NSView] = [intro]
+            link("AGPL-3.0", "https://www.gnu.org/licenses/agpl-3.0.html"),
+        ]
+        let title = SettingsForm.label("Rei for macOS", size: 20, weight: .bold)
+        let versionLabel = supportingLabel(build.isEmpty ? version : "Version \(version) (\(build))")
+        let description = supportingLabel(
+            "A local protocol simulator and conversation workspace for developing and debugging chat bots.",
+            style: .caption1)
+        description.alignment = .center
+        let header = NativeUI.column([logo, title, versionLabel, description, NativeUI.row(links)], spacing: 8)
+        description.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        header.alignment = .centerX
+        var sections: [NSView] = [header]
         if let url = environment.store.fileURL {
-            sections.append(
-                contentSection(
-                    "Local Storage",
-                    [
-                        NativeUI.row([
-                            NativeUI.label("Conversation data"), NativeUI.spacer(),
-                            ActionButton("Open Data Folder", symbol: "folder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([url])
-                            },
-                        ])
-                    ]))
+            let row = NativeUI.row([
+                NativeUI.label("Conversation data"), NativeUI.spacer(),
+                ActionButton("Open Data Folder", symbol: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                },
+            ])
+            row.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+            sections.append(SettingsForm.section("Local Storage", [row]))
         } else {
-            sections.append(
-                contentSection(
-                    "Local Storage",
-                    [
-                        supportingLabel("This workspace stores conversations in memory.", style: .caption1)
-                    ]))
+            let row = NativeUI.row([
+                supportingLabel("This workspace stores conversations in memory.", style: .caption1),
+                NativeUI.spacer(),
+            ])
+            row.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+            sections.append(SettingsForm.section("Local Storage", [row]))
         }
         sections.append(
-            contentSection(
+            SettingsForm.section(
                 "Protocol Documentation",
                 [
                     documentationRow("OneBot V11", "https://11.onebot.dev/"),
@@ -76,10 +65,11 @@ final class AboutViewController: NSViewController {
                 ]))
         let components = ComponentAcknowledgement.bundled.map { component in
             let license = ActionButton("View License") { [weak self] in self?.showLicense(component) }
+            license.bezelStyle = .push
             license.setAccessibilityLabel("View " + component.name + " License")
             let title = NativeUI.label(component.title)
             title.font = .systemFont(ofSize: 13)
-            return NativeUI.row([
+            let row = NativeUI.row([
                 textColumn(
                     [
                         title,
@@ -88,18 +78,16 @@ final class AboutViewController: NSViewController {
                     ], spacing: 2),
                 license,
             ])
+            row.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+            return row
         }
-        sections.append(contentSection("Components & Licenses", components))
-        let column = NativeUI.column(sections, spacing: 22)
-        column.edgeInsets = NSEdgeInsets(top: 2, left: 24, bottom: 24, right: 24)
-        for child in column.arrangedSubviews {
-            child.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -48).isActive = true
-        }
-        view = NativeUI.scroll(column)
+        sections.append(SettingsForm.section("Components & Licenses", components))
+        view = SettingsForm.page(sections)
     }
 
     private func link(_ title: String, _ url: String) -> NSView {
         let button = ActionButton(title, symbol: "arrow.up.right") { NSWorkspace.shared.open(URL(string: url)!) }
+        button.bezelStyle = .push
         button.toolTip = url
         return button
     }
@@ -115,17 +103,9 @@ final class AboutViewController: NSViewController {
     private func documentationRow(_ title: String, _ url: String) -> NSView {
         let button = link("Open", url)
         button.setAccessibilityLabel("Open " + title + " Documentation")
-        return NativeUI.row([NativeUI.label(title), NativeUI.spacer(), button])
-    }
-
-    private func contentSection(_ title: String, _ rows: [NSView]) -> NSView {
-        let heading = NativeUI.label(title)
-        heading.font = .systemFont(ofSize: 11, weight: .semibold)
-        let section = NativeUI.column([heading] + rows, spacing: 6)
-        for row in [heading] + rows {
-            row.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
-        }
-        return section
+        let row = NativeUI.row([NativeUI.label(title), NativeUI.spacer(), button])
+        row.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        return row
     }
 
     private func textColumn(_ labels: [NSView], spacing: CGFloat = 8) -> NSView {
