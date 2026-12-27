@@ -84,6 +84,12 @@ base64 -i AuthKey_KEYID.p8 | pbcopy
 Limit the API key and certificate to the release environment, rotate them according to the team's
 credential policy, and never use personal signing material in pull-request workflows.
 
+For automatic symbolication, set the `SENTRY_AUTH_TOKEN` secret in the `release` environment to a
+Sentry organization token with the `org:ci` scope for `balconyjh`. After package verification and
+signing credential cleanup, the workflow uploads the arm64 symbols from `Rei.app.dSYM` to
+`balconyjh/rei-macos` and waits for processing. It omits source bundles. A missing token produces
+a warning and skips the upload. An upload or processing error fails the package job.
+
 GitHub does not grant a workflow `GITHUB_TOKEN` the Administration permission required to query the
 repository's immutability setting before publication. The confirmation variable and protected
 environment review are therefore the pre-publication guard; the workflow additionally checks the

@@ -290,7 +290,8 @@ projects. [Sentry server-side scrubbing](https://docs.sentry.io/security-legal-p
 
 The only performance traces are `workspace.open` and `session.start`. Debug builds sample all of them
 in `development`. Release builds sample 10% in `production`. Sentry derives the release from the app
-bundle version and build number.
+bundle version and build number. The [release workflow](../RELEASING.md#repository-configuration)
+uploads the matching dSYM for native crash symbolication when its Sentry token is configured.
 
 ## Releases
 
