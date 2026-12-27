@@ -89,7 +89,11 @@ public final class AppEnvironment {
         mediaService = MediaService(assetStore: assetStore, store: store)
         mediaConversion = MediaConversionService(media: mediaService)
         let protocolChoice = SettingsStorage.loadProtocol(defaults: defaults)
-        var connectionSettings = SettingsStorage.load(defaults: defaults)
+        var settingsLoadFailure: (any Error)?
+        var connectionSettings = SettingsStorage.load(
+            defaults: defaults,
+            onFailure: { settingsLoadFailure = $0 }
+        )
         let needsMigration = SettingsStorage.needsConnectionSettingsMigration(defaults: defaults)
         // Version 0 used `/` as the implicit path regardless of transport. Migrate it
         // once to the version-1 empty sentinel; after this, `/` is always an explicit
@@ -121,7 +125,11 @@ public final class AppEnvironment {
         selectedProtocol = protocolChoice
         activeUserID = SettingsStorage.loadActiveUserID(defaults: defaults)
         botUserID = SettingsStorage.loadBotUserID(defaults: defaults)
-        appLog.record(.operationCompleted(.loadSettings))
+        if let settingsLoadFailure {
+            recordOperationFailure(.loadSettings, settingsLoadFailure)
+        } else {
+            appLog.record(.operationCompleted(.loadSettings))
+        }
         startObserving()
     }
 
@@ -409,9 +417,11 @@ public final class AppEnvironment {
     @discardableResult
     public func addFriend(with targetID: User.ID) async throws -> Chat {
         guard let chat = privateChat(with: targetID) else {
-            throw PlatformError.notPermitted(
+            let error = PlatformError.notPermitted(
                 "A friendship can only be created between the current identity and the bot"
             )
+            recordOperationFailure(.addFriend, error)
+            throw error
         }
         try await addFriend(chat.peerID)
         return Chat(scene: .friend, peerID: chat.peerID, selfID: chat.selfID)
@@ -462,7 +472,11 @@ public final class AppEnvironment {
     public func send(content: [MessageSegment]) async -> Bool {
         guard let chat = selectedChat, let activeUserID, let botUserID else { return false }
         guard chat.selfID == botUserID else {
-            lastError = "The selected conversation belongs to a different bot account"
+            let error = PlatformError.notPermitted(
+                "The selected conversation belongs to a different bot account"
+            )
+            recordOperationFailure(.sendMessage, error)
+            lastError = error.localizedDescription
             return false
         }
         return await send(content: content, in: chat, as: activeUserID)
@@ -1043,8 +1057,8 @@ public final class AppEnvironment {
         appLog.record(.operationCompleted(.chooseAttachments))
     }
 
-    private func recordOperationFailure(_ operation: AppLogOperation, _ error: any Error) {
-        guard !(error is CancellationError) else { return }
+    func recordOperationFailure(_ operation: AppLogOperation, _ error: any Error) {
+        guard !isCancellationError(error) else { return }
         appLog.record(
             .operationReturnedError(
                 operation: operation,
@@ -1053,8 +1067,8 @@ public final class AppEnvironment {
         )
     }
 
-    private func recordStoreObservationFailure(_ error: any Error) {
-        guard !(error is CancellationError) else { return }
+    func recordStoreObservationFailure(_ error: any Error) {
+        guard !isCancellationError(error) else { return }
         appLog.record(.storeObservationFailed(AppLogFailure(error)))
     }
 
@@ -1118,6 +1132,10 @@ public final class AppEnvironment {
     /// Returns the stored asset, whose ID is the hash of its contents, so the same
     /// file attached twice is stored once.
     public func ingestAttachment(at url: URL) async -> Asset? {
+        await ingestAttachment(at: url, reportingFailure: true)
+    }
+
+    func ingestAttachment(at url: URL, reportingFailure: Bool) async -> Asset? {
         do {
             guard
                 let asset = try await mediaService.ingest(
@@ -1125,14 +1143,20 @@ public final class AppEnvironment {
                     suggestedName: url.lastPathComponent
                 )
             else {
-                appLog.record(.attachmentImportUnavailable)
+                if reportingFailure {
+                    appLog.record(.attachmentImportUnavailable)
+                }
                 return nil
             }
-            appLog.record(.operationCompleted(.importAttachment))
+            if reportingFailure {
+                appLog.record(.operationCompleted(.importAttachment))
+            }
             return asset
         } catch {
-            recordOperationFailure(.importAttachment, error)
-            lastError = error.localizedDescription
+            if reportingFailure {
+                recordOperationFailure(.importAttachment, error)
+                lastError = error.localizedDescription
+            }
             return nil
         }
     }
@@ -1208,9 +1232,20 @@ public final class AppEnvironment {
     /// Fetches and atomically replaces one group's cached roster.
     @discardableResult
     public func groupMembers(in groupID: Group.ID) async throws -> [GroupMember] {
-        try await performThrowing(.loadGroupMembers) {
-            try await self.fetchGroupMembers(in: groupID)
+        try await groupMembers(in: groupID, reportingFailure: true)
+    }
+
+    @discardableResult
+    func groupMembers(
+        in groupID: Group.ID,
+        reportingFailure: Bool
+    ) async throws -> [GroupMember] {
+        if reportingFailure {
+            return try await performThrowing(.loadGroupMembers) {
+                try await self.fetchGroupMembers(in: groupID)
+            }
         }
+        return try await fetchGroupMembers(in: groupID)
     }
 
     private func fetchGroupMembers(in groupID: Group.ID) async throws -> [GroupMember] {
@@ -1372,10 +1407,22 @@ enum SettingsStorage {
     }
 
     static func load(defaults: UserDefaults = .standard) -> ConnectionSettings {
-        guard let data = defaults.data(forKey: settingsKey),
-            let decoded = try? JSONDecoder().decode(ConnectionSettings.self, from: data)
-        else { return ConnectionSettings() }
-        return decoded
+        load(defaults: defaults, onFailure: nil)
+    }
+
+    static func load(
+        defaults: UserDefaults = .standard,
+        onFailure: ((any Error) -> Void)?
+    ) -> ConnectionSettings {
+        guard let data = defaults.data(forKey: settingsKey) else {
+            return ConnectionSettings()
+        }
+        do {
+            return try JSONDecoder().decode(ConnectionSettings.self, from: data)
+        } catch {
+            onFailure?(error)
+            return ConnectionSettings()
+        }
     }
 
     static func save(

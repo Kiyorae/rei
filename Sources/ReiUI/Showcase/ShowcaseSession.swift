@@ -73,7 +73,7 @@ public final class ShowcaseSession {
         environment.setActiveUser(Self.userID)
         environment.selectedProtocol = .milky
         environment.settings.transport = .milkyService
-        try await environment.groupMembers(in: Self.groupChat.peerID)
+        try await environment.groupMembers(in: Self.groupChat.peerID, reportingFailure: false)
         try await environment.platform.setPeerPin(in: Self.groupChat, isPinned: true)
         try await environment.platform.setPeerPin(in: Self.directChat, isPinned: true)
         try await environment.platform.postAnnouncement(
@@ -109,6 +109,7 @@ public final class ShowcaseSession {
         } catch is CancellationError {
             // Closing the window stops the producer without touching normal data.
         } catch {
+            environment.recordOperationFailure(.runShowcase, error)
             errorMessage = error.localizedDescription
             isPlaying = false
         }

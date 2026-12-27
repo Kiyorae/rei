@@ -2,6 +2,7 @@ import AVKit
 import AppKit
 import Quartz
 import ReiCore
+import ReiLogging
 
 final class AttachmentContentView: NSView {
     enum Kind {
@@ -100,7 +101,10 @@ final class AttachmentContentView: NSView {
             setStatus("")
             onSizeChange?()
         } catch is CancellationError {
-        } catch { setStatus(error.localizedDescription) }
+        } catch {
+            environment.recordOperationFailure(.loadAttachment, error)
+            setStatus(error.localizedDescription)
+        }
     }
 
     @objc private func accessibilityChanged() {
@@ -164,32 +168,51 @@ final class AttachmentContentView: NSView {
                 onSizeChange?()
                 player.play()
             } catch is CancellationError {
-            } catch { setStatus(error.localizedDescription) }
+            } catch {
+                environment.recordOperationFailure(.playAttachment, error)
+                setStatus(error.localizedDescription)
+            }
         }
     }
 
     private func open() {
         Task { [weak self] in
             guard let self else { return }
+            guard await requestAccess() else { return }
             do {
-                try await onAccess?()
                 let source = try await environment.attachmentURL(for: asset)
                 let copy = try await AttachmentFiles.previewCopy(of: asset, from: source)
                 preview?.close()
                 preview = AttachmentPreviewController(url: copy, title: asset.name)
                 preview?.showWindow(nil)
-            } catch { NativeUI.error(error, on: window) }
+            } catch {
+                environment.recordOperationFailure(.previewAttachment, error)
+                NativeUI.error(error, on: window)
+            }
         }
     }
 
     private func save() {
         Task { [weak self] in
             guard let self, let destination = await AttachmentSavePanel.destination(for: asset) else { return }
+            guard await requestAccess() else { return }
             do {
-                try await onAccess?()
                 let source = try await environment.attachmentURL(for: asset)
                 try await AttachmentFiles.save(from: source, to: destination)
-            } catch { NativeUI.error(error, on: window) }
+            } catch {
+                environment.recordOperationFailure(.saveAttachment, error)
+                NativeUI.error(error, on: window)
+            }
+        }
+    }
+
+    private func requestAccess() async -> Bool {
+        do {
+            try await onAccess?()
+            return true
+        } catch {
+            NativeUI.error(error, on: window)
+            return false
         }
     }
 }

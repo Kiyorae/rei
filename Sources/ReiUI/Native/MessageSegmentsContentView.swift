@@ -194,6 +194,7 @@ final class MessageQuoteView: NSView, NSGestureRecognizerDelegate {
                 }
             } catch is CancellationError {
             } catch {
+                environment.recordStoreObservationFailure(error)
                 author.stringValue = "Reply"
                 previewText.stringValue = error.localizedDescription
                 button.isHidden = true

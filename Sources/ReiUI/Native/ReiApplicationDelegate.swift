@@ -40,6 +40,7 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
             try openWorkspace(demoMode: enabled, preserveFrame: true)
         } catch {
             UserDefaults.standard.set(isDemoMode, forKey: Self.demoModeDefaultsKey)
+            appLog.record(.environmentLoadFailed(AppLogFailure(error)))
             NativeUI.error(error, on: workspace?.window)
         }
     }
