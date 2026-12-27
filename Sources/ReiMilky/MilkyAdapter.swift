@@ -71,7 +71,11 @@ public final class MilkyProtocolImplementation: ProtocolImplementation, @uncheck
         } catch let error as PlatformError {
             return failure(error)
         } catch {
-            return ProtocolReply(retcode: -404, message: error.localizedDescription)
+            return ProtocolReply(
+                retcode: -404,
+                message: error.localizedDescription,
+                isInternalFailure: !isCancellationError(error)
+            )
         }
     }
 

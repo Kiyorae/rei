@@ -55,14 +55,34 @@ public enum AppLogOperation: String, CaseIterable, Codable, Sendable {
     case requestGroupJoin = "group.join.request"
     case inviteBotToGroup = "group.bot.invite"
     case pinConversation = "conversation.pin"
+    case markConversationRead = "conversation.read"
+    case likeProfile = "profile.like"
+    case postAnnouncement = "announcement.post"
+    case deleteAnnouncement = "announcement.delete"
+    case uploadFile = "file.upload"
+    case downloadFile = "file.download"
+    case renameFile = "file.rename"
+    case moveFile = "file.move"
+    case deleteFile = "file.delete"
+    case keepFile = "file.keep"
+    case createFolder = "folder.create"
+    case renameFolder = "folder.rename"
+    case deleteFolder = "folder.delete"
+    case highlightMessage = "message.highlight"
     case approveRequest = "request.approve"
     case rejectRequest = "request.reject"
     case importAttachment = "attachment.import"
     case chooseAttachments = "attachment.choose"
+    case loadAttachment = "attachment.load"
+    case playAttachment = "attachment.play"
+    case previewAttachment = "attachment.preview"
+    case saveAttachment = "attachment.save"
     case loadGroupMembers = "group.members.load"
     case loadQuotedMessage = "message.quoted.load"
     case clearLogs = "logs.clear"
     case exportLogs = "logs.export"
+    case runShowcase = "showcase.run"
+    case connectShowcase = "showcase.connect"
 }
 
 public enum AppLogProtocol: String, CaseIterable, Codable, Sendable {
@@ -85,6 +105,13 @@ public enum AppLogTransport: String, CaseIterable, Codable, Sendable {
 
 public enum AppLogConnectionRejection: String, CaseIterable, Codable, Sendable {
     case missingBotAccount
+}
+
+public enum AppLogProtocolFailure: String, Sendable {
+    case requestFailed
+    case responseEncodingFailed
+    case socketDeliveryFailed
+    case gatewayFailed
 }
 
 /// A privacy-safe description of a failure.
@@ -167,6 +194,7 @@ public enum AppLogEvent: Hashable, Sendable {
     case sessionFailed
     case sessionStartFailed(AppLogFailure)
     case sessionEventDeliveryFailed
+    case protocolFailure(AppLogProtocolFailure)
 
     public var identifier: String {
         switch self {
@@ -204,6 +232,8 @@ public enum AppLogEvent: Hashable, Sendable {
             "session.startFailed"
         case .sessionEventDeliveryFailed:
             "session.eventDeliveryFailed"
+        case .protocolFailure(let failure):
+            "session.\(failure.rawValue)"
         }
     }
 
@@ -219,7 +249,7 @@ public enum AppLogEvent: Hashable, Sendable {
         case .sessionEventDeliveryFailed:
             .warning
         case .environmentLoadFailed, .storeObservationFailed, .sessionFailed,
-            .sessionStartFailed, .operationReturnedError:
+            .sessionStartFailed, .operationReturnedError, .protocolFailure:
             .error
         }
     }
@@ -234,7 +264,7 @@ public enum AppLogEvent: Hashable, Sendable {
             .application
         case .connectionRequested, .connectionRejected, .sessionListening,
             .sessionReady, .sessionConnecting, .sessionConnected, .sessionStopped, .sessionFailed,
-            .sessionStartFailed, .sessionEventDeliveryFailed:
+            .sessionStartFailed, .sessionEventDeliveryFailed, .protocolFailure:
             .connection
         }
     }
@@ -263,7 +293,7 @@ public enum AppLogEvent: Hashable, Sendable {
             AppLogFields(port: port)
         case .applicationStarted, .environmentLoaded, .sessionConnecting,
             .sessionConnected, .sessionStopped, .sessionFailed,
-            .sessionEventDeliveryFailed:
+            .sessionEventDeliveryFailed, .protocolFailure:
             AppLogFields()
         }
     }

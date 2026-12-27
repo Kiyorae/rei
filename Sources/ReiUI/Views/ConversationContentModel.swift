@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ReiCore
+import ReiLogging
 import ReiProtocol
 
 enum ConversationContentSection: String, CaseIterable, Identifiable {
@@ -123,6 +124,7 @@ final class ConversationContentModel {
             }
         } catch is CancellationError {
         } catch {
+            environment.recordStoreObservationFailure(error)
             errorMessage = error.localizedDescription
         }
     }
@@ -137,110 +139,148 @@ final class ConversationContentModel {
     }
 
     func setPinned(_ pinned: Bool) async throws {
-        try require(capabilities.supportsState && capabilities.canInteract)
-        try await environment.platform.setPeerPin(in: chat, isPinned: pinned)
+        try await withFailureLogging(.pinConversation) {
+            try require(capabilities.supportsState && capabilities.canInteract)
+            try await environment.platform.setPeerPin(in: chat, isPinned: pinned)
+        }
     }
 
     func markRead() async throws {
-        try require(capabilities.supportsState && capabilities.canInteract)
-        guard let latest = try await environment.store.messages(in: chat, limit: 1).last else { return }
-        try await environment.platform.markRead(in: chat, through: latest.seq)
+        try await withFailureLogging(.markConversationRead) {
+            try require(capabilities.supportsState && capabilities.canInteract)
+            guard let latest = try await environment.store.messages(in: chat, limit: 1).last else { return }
+            try await environment.platform.markRead(in: chat, through: latest.seq)
+        }
     }
 
     func likeProfile(count: Int) async throws {
-        let actor = try requireActor(capabilities.supportsProfileLikes && capabilities.canInteract)
-        guard let target = chat.counterpartID(for: actor) else {
-            throw PlatformError.notPermitted("No profile is selected")
+        try await withFailureLogging(.likeProfile) {
+            let actor = try requireActor(capabilities.supportsProfileLikes && capabilities.canInteract)
+            guard let target = chat.counterpartID(for: actor) else {
+                throw PlatformError.notPermitted("No profile is selected")
+            }
+            try await environment.platform.likeProfile(
+                userID: target, operatorID: actor, count: count,
+                dailyLimit: environment.effectiveProtocol == .oneBotV11 ? 10 : nil
+            )
         }
-        try await environment.platform.likeProfile(
-            userID: target, operatorID: actor, count: count,
-            dailyLimit: environment.effectiveProtocol == .oneBotV11 ? 10 : nil
-        )
     }
 
     func postAnnouncement(content: String, image: Asset?) async throws {
-        let actor = try requireActor(capabilities.canManageGroupContent)
-        try await environment.platform.postAnnouncement(
-            groupID: chat.peerID, operatorID: actor, content: content, image: image)
+        try await withFailureLogging(.postAnnouncement) {
+            let actor = try requireActor(capabilities.canManageGroupContent)
+            try await environment.platform.postAnnouncement(
+                groupID: chat.peerID, operatorID: actor, content: content, image: image)
+        }
     }
 
     func deleteAnnouncement(_ announcement: GroupAnnouncement) async throws {
-        let actor = try requireActor(capabilities.canManageGroupContent)
-        try await environment.platform.deleteAnnouncement(id: announcement.id, groupID: chat.peerID, operatorID: actor)
+        try await withFailureLogging(.deleteAnnouncement) {
+            let actor = try requireActor(capabilities.canManageGroupContent)
+            try await environment.platform.deleteAnnouncement(
+                id: announcement.id, groupID: chat.peerID, operatorID: actor)
+        }
     }
 
     func importImage(at url: URL) async throws -> Asset {
-        try require(capabilities.canManageGroupContent)
+        try await withFailureLogging(.importAttachment) {
+            try require(capabilities.canManageGroupContent)
+        }
         let asset = try await importAttachment(at: url)
-        let cached = try await environment.attachmentURL(for: asset)
-        _ = try await AttachmentImages.thumbnail(at: cached)
-        return asset
+        return try await withFailureLogging(.importAttachment) {
+            let cached = try await environment.attachmentURL(for: asset)
+            _ = try await AttachmentImages.thumbnail(at: cached)
+            return asset
+        }
     }
 
     func uploadFile(at url: URL) async throws {
-        let actor = try requireActor(capabilities.supportsFiles && capabilities.canInteract)
+        let actor = try await withFailureLogging(.uploadFile) {
+            try requireActor(capabilities.supportsFiles && capabilities.canInteract)
+        }
         let folderID = capabilities.supportsGroupContent ? selectedFolderID : "/"
         let asset = try await importAttachment(at: url)
-        var fingerprint = ""
-        if chat.scene == .friend {
-            let source = try await environment.attachmentURL(for: asset)
-            fingerprint = try await Task.detached { try FileFingerprint.triSHA1(at: source) }.value
+        try await withFailureLogging(.uploadFile) {
+            var fingerprint = ""
+            if chat.scene == .friend {
+                let source = try await environment.attachmentURL(for: asset)
+                fingerprint = try await Task.detached { try FileFingerprint.triSHA1(at: source) }.value
+            }
+            try await environment.platform.shareFile(
+                in: chat, operatorID: actor, asset: asset, name: url.lastPathComponent, folderID: folderID,
+                fileHash: fingerprint
+            )
         }
-        try await environment.platform.shareFile(
-            in: chat, operatorID: actor, asset: asset, name: url.lastPathComponent, folderID: folderID,
-            fileHash: fingerprint
-        )
     }
 
     func download(_ file: SharedFile) async throws {
-        let actor = try requireActor(capabilities.supportsFiles && capabilities.canInteract)
-        _ = try await environment.platform.downloadSharedFile(id: file.id, in: chat, operatorID: actor)
+        try await withFailureLogging(.downloadFile) {
+            let actor = try requireActor(capabilities.supportsFiles && capabilities.canInteract)
+            _ = try await environment.platform.downloadSharedFile(id: file.id, in: chat, operatorID: actor)
+        }
     }
 
     func renameFile(_ file: SharedFile, to name: String) async throws {
-        let actor = try requireActor(canEdit(file))
-        try await environment.platform.renameGroupFile(
-            id: file.id, groupID: chat.peerID, folderID: file.folderID, name: name, operatorID: actor
-        )
+        try await withFailureLogging(.renameFile) {
+            let actor = try requireActor(canEdit(file))
+            try await environment.platform.renameGroupFile(
+                id: file.id, groupID: chat.peerID, folderID: file.folderID, name: name, operatorID: actor
+            )
+        }
     }
 
     func moveFile(_ file: SharedFile, to folderID: String) async throws {
-        let actor = try requireActor(canEdit(file))
-        try await environment.platform.moveGroupFile(
-            id: file.id, groupID: chat.peerID, from: file.folderID, to: folderID, operatorID: actor
-        )
+        try await withFailureLogging(.moveFile) {
+            let actor = try requireActor(canEdit(file))
+            try await environment.platform.moveGroupFile(
+                id: file.id, groupID: chat.peerID, from: file.folderID, to: folderID, operatorID: actor
+            )
+        }
     }
 
     func deleteFile(_ file: SharedFile) async throws {
-        let actor = try requireActor(canEdit(file))
-        try await environment.platform.deleteGroupFile(id: file.id, groupID: chat.peerID, operatorID: actor)
+        try await withFailureLogging(.deleteFile) {
+            let actor = try requireActor(canEdit(file))
+            try await environment.platform.deleteGroupFile(id: file.id, groupID: chat.peerID, operatorID: actor)
+        }
     }
 
     func keepFile(_ file: SharedFile) async throws {
-        let actor = try requireActor(canEdit(file))
-        try await environment.platform.persistGroupFile(id: file.id, groupID: chat.peerID, operatorID: actor)
+        try await withFailureLogging(.keepFile) {
+            let actor = try requireActor(canEdit(file))
+            try await environment.platform.persistGroupFile(id: file.id, groupID: chat.peerID, operatorID: actor)
+        }
     }
 
     func createFolder(name: String) async throws {
-        let actor = try requireActor(capabilities.canManageGroupContent)
-        try await environment.platform.createGroupFolder(groupID: chat.peerID, name: name, operatorID: actor)
+        try await withFailureLogging(.createFolder) {
+            let actor = try requireActor(capabilities.canManageGroupContent)
+            try await environment.platform.createGroupFolder(groupID: chat.peerID, name: name, operatorID: actor)
+        }
     }
 
     func renameFolder(_ folder: GroupFolder, to name: String) async throws {
-        let actor = try requireActor(capabilities.canManageGroupContent)
-        try await environment.platform.renameGroupFolder(
-            id: folder.id, groupID: chat.peerID, name: name, operatorID: actor)
+        try await withFailureLogging(.renameFolder) {
+            let actor = try requireActor(capabilities.canManageGroupContent)
+            try await environment.platform.renameGroupFolder(
+                id: folder.id, groupID: chat.peerID, name: name, operatorID: actor)
+        }
     }
 
     func deleteFolder(_ folder: GroupFolder) async throws {
-        let actor = try requireActor(capabilities.canManageGroupContent)
-        try await environment.platform.deleteGroupFolder(id: folder.id, groupID: chat.peerID, operatorID: actor)
+        try await withFailureLogging(.deleteFolder) {
+            let actor = try requireActor(capabilities.canManageGroupContent)
+            try await environment.platform.deleteGroupFolder(id: folder.id, groupID: chat.peerID, operatorID: actor)
+        }
     }
 
     func setHighlight(_ message: Message, enabled: Bool) async throws {
-        let actor = try requireActor(capabilities.canManageGroupContent)
-        guard message.chat == chat else { throw PlatformError.messageNotFound(message.id) }
-        try await environment.platform.setMessageEssence(messageID: message.id, operatorID: actor, isSet: enabled)
+        try await withFailureLogging(.highlightMessage) {
+            let actor = try requireActor(capabilities.canManageGroupContent)
+            guard message.chat == chat else { throw PlatformError.messageNotFound(message.id) }
+            try await environment.platform.setMessageEssence(
+                messageID: message.id, operatorID: actor, isSet: enabled)
+        }
     }
 
     func reveal(_ message: Message) async -> Bool {
@@ -257,6 +297,18 @@ final class ConversationContentModel {
             do { try await operation() } catch is CancellationError {} catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func withFailureLogging<Value>(
+        _ operation: AppLogOperation,
+        _ body: @MainActor () async throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await body()
+        } catch {
+            environment.recordOperationFailure(operation, error)
+            throw error
         }
     }
 
@@ -291,6 +343,7 @@ final class ConversationContentModel {
             }
         } catch is CancellationError {
         } catch {
+            environment.recordStoreObservationFailure(error)
             errorMessage = error.localizedDescription
         }
     }

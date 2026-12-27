@@ -67,7 +67,7 @@ integrity of published release artifacts.
   or private file paths. The separate raw-traffic inspector must remain local, bounded, and
   process-lifetime-only unless the operator explicitly exports other diagnostics.
 - Release credentials must be short-lived in CI, removed before third-party artifact handling, and
-  unavailable to pull requests. Published applications must be Universal 2, Developer ID-signed with
+  unavailable to pull requests. Published applications must be arm64-only, Developer ID-signed with
   Hardened Runtime and a secure timestamp, Apple-notarized and stapled, checksum-verified, and bound
   to an immutable tag on `main`.
 

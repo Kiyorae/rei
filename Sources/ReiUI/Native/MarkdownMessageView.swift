@@ -11,7 +11,10 @@ final class MarkdownMessageView: MarkdownTextView, NSUserInterfaceValidations {
     private var preferredSize = NSSize.zero
     var onSizeChange: (() -> Void)?
 
-    init(source: String) {
+    private let onBlue: Bool
+
+    init(source: String, onBlue: Bool = false) {
+        self.onBlue = onBlue
         super.init()
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -37,6 +40,10 @@ final class MarkdownMessageView: MarkdownTextView, NSUserInterfaceValidations {
         self.source = source
         setAccessibilityLabel(source)
         var theme = MarkdownTheme.default
+        if onBlue {
+            theme.colors.body = .white
+            theme.colors.code = .white
+        }
         theme.fonts.largeTitle = NSFont.preferredFont(forTextStyle: .title1)
         theme.fonts.title = NSFont.preferredFont(forTextStyle: .title2)
         theme.spacings.final = 0
@@ -62,7 +69,7 @@ final class MarkdownMessageView: MarkdownTextView, NSUserInterfaceValidations {
 
     override var intrinsicContentSize: NSSize {
         NSSize(
-            width: ceil(preferredSize.width),
+            width: ceil(preferredSize.width) + 2,
             height: measuredWidth > 0 ? measuredSize.height : ceil(preferredSize.height))
     }
 

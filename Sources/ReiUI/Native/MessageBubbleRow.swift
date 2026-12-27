@@ -2,6 +2,42 @@ import AppKit
 import QuartzCore
 import ReiCore
 
+private final class ChatBubble: WorkspaceDrawingView {
+    let outgoing: Bool
+    let solid: Bool
+    var showsTail = true { didSet { needsDisplay = true } }
+
+    init(outgoing: Bool, solid: Bool) {
+        self.outgoing = outgoing
+        self.solid = solid
+        super.init(frame: .zero)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let fill =
+            solid
+            ? NSColor(srgbRed: 0.02, green: 0.42, blue: 0.91, alpha: 1)
+            : outgoing ? WorkspaceStyle.tint(0.18) : NSColor(white: dark ? 0.23 : 0.91, alpha: 1)
+        fill.setFill()
+        let width = bounds.width
+        let body = NSRect(x: outgoing ? 0 : 6, y: 0, width: max(0, width - 6), height: bounds.height)
+        let radius = min(17, body.height / 2, body.width / 2)
+        NSBezierPath(roundedRect: body, xRadius: radius, yRadius: radius).fill()
+        guard showsTail else { return }
+        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: outgoing ? width - x : x, y: y)
+        }
+        let tail = NSBezierPath()
+        tail.move(to: point(6, 17))
+        tail.curve(to: point(0, 1), controlPoint1: point(6, 8), controlPoint2: point(5, 4))
+        tail.curve(to: point(17, 6), controlPoint1: point(6, 1), controlPoint2: point(12, 2))
+        tail.line(to: point(17, 17))
+        tail.close()
+        tail.fill()
+    }
+}
+
 final class MessageBubbleRow: NSView {
     var onSizeChange: (() -> Void)?
     private var presentation: TranscriptRowContent?
@@ -11,16 +47,19 @@ final class MessageBubbleRow: NSView {
     private var renderedOutgoing = false
     private let heading = NativeUI.label("", style: .caption1, secondary: true)
     private let reactions = NativeUI.row([])
-    private var bubble: NSView?
-    private var toolbar: NSStackView?
-    private var tracking: NSTrackingArea?
+    private weak var bubble: ChatBubble?
+    private weak var senderAvatar: AvatarImageView?
+    private var topSpacing: NSLayoutConstraint?
+    private var bottomSpacing: NSLayoutConstraint?
     private var observation: ModelObservation?
     private var reactionMessageID: Message.ID?
     private var displayedReactions: [MessageReaction] = []
 
     func display(_ presentation: TranscriptRowContent) {
         self.presentation = presentation
-        if observation == nil { observation = ModelObservation { [weak self] in self?.refresh() } }
+        if observation == nil {
+            observation = ModelObservation { [weak self] in self?.refresh() }
+        }
         refresh()
     }
 
@@ -35,6 +74,8 @@ final class MessageBubbleRow: NSView {
             name + "  " + message.time.formatted(date: .omitted, time: .shortened)
             + (role == .owner ? "  Owner" : role == .admin ? "  Admin" : "")
             + (message.editedAt == nil ? "" : "  Edited")
+        toolTip = heading.stringValue
+        heading.isHidden = (outgoing || message.scene != .group || !presentation.startsGroup) && message.editedAt == nil
         if renderedID != message.id || renderedContent != message.content || renderedRecalled != message.isRecalled
             || renderedOutgoing != outgoing
         {
@@ -44,6 +85,10 @@ final class MessageBubbleRow: NSView {
             renderedOutgoing = outgoing
             rebuild(presentation, name: name, outgoing: outgoing)
         }
+        bubble?.showsTail = presentation.endsGroup
+        senderAvatar?.alphaValue = presentation.endsGroup ? 1 : 0
+        topSpacing?.constant = presentation.startsGroup ? 4 : 1
+        bottomSpacing?.constant = presentation.endsGroup ? -4 : -1
         let reactionButtons: [NSView] =
             environment.supportsReactions(in: presentation.chat) && !message.isRecalled
             ? message.reactions.map { item in
@@ -67,7 +112,8 @@ final class MessageBubbleRow: NSView {
             let transition = CATransition()
             transition.type = .push
             transition.subtype = .fromTop
-            transition.duration = 0.18
+            transition.duration = NativeUI.Motion.entrance.duration
+            transition.timingFunction = NativeUI.Motion.entrance.curve
             reactions.layer?.add(transition, forKey: "reactionCount")
         }
         reactionMessageID = message.id
@@ -79,6 +125,16 @@ final class MessageBubbleRow: NSView {
         for view in subviews { view.removeFromSuperview() }
         let message = presentation.message
         let environment = presentation.environment
+        // Rich blocks have their own semantic colors and need a neutral surface.
+        let solid =
+            outgoing && !message.isRecalled
+            && message.content.allSatisfy { segment in
+                switch segment {
+                case .text(let text): !text.contains("://") && !text.contains("```") && !text.contains("](")
+                case .mention, .face: true
+                default: false
+                }
+            }
         let content: NSView
         if message.isRecalled {
             content = NativeUI.label(
@@ -87,95 +143,65 @@ final class MessageBubbleRow: NSView {
                 style: .callout, secondary: true)
         } else {
             let segments = MessageSegmentsContentView(
-                message.content, environment: environment, chat: presentation.chat, reveal: presentation.reveal)
+                message.content, environment: environment, chat: presentation.chat, reveal: presentation.reveal,
+                onBlue: solid)
             segments.onSizeChange = { [weak self] in self?.onSizeChange?() }
             content = segments
         }
-        let bubble = NSView()
-        bubble.wantsLayer = true
-        bubble.layer?.cornerRadius = 16
-        bubble.layer?.cornerCurve = .continuous
+        let bubble = ChatBubble(outgoing: outgoing, solid: solid)
         self.bubble = bubble
-        updateBubbleColor()
-        NativeUI.embed(content, in: bubble, inset: 12)
-        heading.font = .preferredFont(forTextStyle: .caption1)
-        let column = NativeUI.column([heading, bubble, reactions], spacing: 5)
+        bubble.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        bubble.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        bubble.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: outgoing ? 13 : 19),
+            content.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: outgoing ? -19 : -13),
+            content.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 7),
+            content.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -7),
+        ])
+        heading.font = .systemFont(ofSize: 11, weight: .regular)
+        heading.maximumNumberOfLines = 1
+        heading.lineBreakMode = .byTruncatingTail
+        heading.alignment = outgoing ? .right : .left
+        heading.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let column = NativeUI.column([heading, bubble, reactions], spacing: 4)
+        column.alignment = outgoing ? .trailing : .leading
+        column.setCustomSpacing(5, after: bubble)
         column.widthAnchor.constraint(lessThanOrEqualToConstant: 640).isActive = true
-        bubble.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
-        let avatar = AvatarImageView(name: name, path: environment.users.first { $0.id == message.senderID }?.avatar)
+        bubble.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor).isActive = true
+        heading.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor).isActive = true
+
         let spacer = NativeUI.spacer()
-        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
-        let row = NativeUI.row(outgoing ? [spacer, column, avatar] : [avatar, column, spacer])
-        row.alignment = .top
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 42).isActive = true
+        var items = outgoing ? [spacer, column] : [column, spacer]
+        let row = NativeUI.row([], spacing: 4)
+        if !outgoing && message.scene == .group {
+            let avatar = AvatarImageView(
+                name: name, path: environment.users.first { $0.id == message.senderID }?.avatar, size: 28)
+            senderAvatar = avatar
+            items.insert(avatar, at: 0)
+        }
+        for item in items { row.addArrangedSubview(item) }
+        row.alignment = .bottom
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         let readingWidth = row.widthAnchor.constraint(equalTo: widthAnchor, constant: -48)
         readingWidth.priority = .init(450)
+        let top = row.topAnchor.constraint(equalTo: topAnchor)
+        let bottom = row.bottomAnchor.constraint(equalTo: bottomAnchor)
+        topSpacing = top
+        bottomSpacing = bottom
         NSLayoutConstraint.activate([
             readingWidth,
             row.centerXAnchor.constraint(equalTo: centerXAnchor),
             row.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
             row.widthAnchor.constraint(lessThanOrEqualToConstant: 820),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            top, bottom,
         ])
-        var buttons: [NSView] = []
-        if !message.isRecalled {
-            let reply = ActionButton("", symbol: "arrowshape.turn.up.left") { presentation.reply(message) }
-            reply.toolTip = "Reply"
-            reply.setAccessibilityLabel("Reply")
-            reply.isBordered = false
-            reply.contentTintColor = .secondaryLabelColor
-            reply.isEnabled = environment.canInteract(in: presentation.chat)
-            buttons.append(reply)
-            if environment.supportsReactions(in: presentation.chat) {
-                let reaction = ActionButton("", symbol: "face.smiling") { [weak self] in self?.showReactions() }
-                reaction.setAccessibilityLabel("Add Reaction")
-                reaction.isBordered = false
-                reaction.contentTintColor = .secondaryLabelColor
-                reaction.isEnabled = environment.canInteract(in: presentation.chat)
-                buttons.append(reaction)
-            }
-        }
-        let toolbar = NativeUI.row(buttons, spacing: 3)
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.isHidden = true
-        addSubview(toolbar)
-        NSLayoutConstraint.activate([
-            toolbar.topAnchor.constraint(equalTo: row.topAnchor),
-            outgoing
-                ? toolbar.leadingAnchor.constraint(equalTo: row.leadingAnchor)
-                : toolbar.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-        ])
-        self.toolbar = toolbar
     }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateBubbleColor()
-    }
-
-    private func updateBubbleColor() {
-        bubble?.layer?.backgroundColor =
-            (renderedOutgoing ? NSColor.secondarySystemFill : NSColor.quaternarySystemFill).cgColor
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        toolbar?.isHidden = false
-        toolbar?.alphaValue = 0
-        NativeUI.animate { toolbar?.animator().alphaValue = 1 }
-    }
-
-    override func mouseExited(with event: NSEvent) { toolbar?.isHidden = true }
 
     private func showReactions() {
         guard let presentation else { return }

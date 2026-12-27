@@ -12,9 +12,10 @@ let package = Package(
         .package(
             url: "https://github.com/Innei/MarkdownView.git", revision: "757b6fcc4b3095e84f4c0613f4b98147f49dcd09"),
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
+        .package(url: "https://github.com/getsentry/sentry-cocoa.git", exact: "9.38.0"),
     ],
     targets: [
-        .target(name: "ReiLogging"),
+        .target(name: "ReiLogging", dependencies: [.product(name: "Sentry", package: "sentry-cocoa")]),
 
         // Domain model and storage. Knows nothing about any wire protocol.
         .target(name: "ReiCore"),
@@ -48,6 +49,7 @@ let package = Package(
             dependencies: [
                 "ReiCore", "ReiTransport", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI",
                 "ReiLogging",
+                .product(name: "Sentry", package: "sentry-cocoa"),
                 .target(name: "ReiUI"),
             ],
             resources: [.copy("Resources/nonebot_echo.py")]

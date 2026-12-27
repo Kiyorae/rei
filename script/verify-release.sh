@@ -37,13 +37,7 @@ if [[ "$bundle_build_number" != "$build_number" ]]; then
 fi
 
 executable_name=$(plutil -extract CFBundleExecutable raw -o - "$info_plist")
-architectures=$(lipo -archs "$app_path/Contents/MacOS/$executable_name")
-for required_architecture in arm64 x86_64; do
-    if [[ " $architectures " != *" $required_architecture "* ]]; then
-        echo "App executable is missing $required_architecture: $architectures" >&2
-        exit 65
-    fi
-done
+"$(dirname "$0")/verify-app-architecture.sh" "$app_path"
 
 binary_uuids=$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/$executable_name" \
     | awk '{ print $2, $3 }' \

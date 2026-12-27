@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ReiCore
+import ReiLogging
 import ReiProtocol
 
 /// A real loopback Milky consumer for the isolated showcase. API timing belongs
@@ -33,6 +34,7 @@ final class ShowcaseConnection {
             } catch {
                 if !Task.isCancelled {
                     errorMessage = error.localizedDescription
+                    environment.recordOperationFailure(.connectShowcase, error)
                 }
             }
             await environment.disconnect()
@@ -59,7 +61,8 @@ final class ShowcaseConnection {
             transport: .milkyService, host: "127.0.0.1", port: 0, accessToken: token
         )
         guard await environment.connect() else {
-            throw ConnectionError.startFailed(environment.lastError ?? "Unable to start the demo service")
+            errorMessage = environment.lastError ?? "Unable to start the demo service"
+            return
         }
         // State updates are delivered asynchronously after the listener starts.
         let clock = ContinuousClock()
@@ -148,15 +151,6 @@ final class ShowcaseConnection {
             roundTripTime = duration
             state = .connected
             try await Task.sleep(for: .seconds(4))
-        }
-    }
-
-    private enum ConnectionError: LocalizedError {
-        case startFailed(String)
-        var errorDescription: String? {
-            switch self {
-            case .startFailed(let reason): return reason
-            }
         }
     }
 }

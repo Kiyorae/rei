@@ -1,0 +1,52 @@
+name: Cache macOS build inputs
+description: Reuse SwiftPM downloads, verified media tools and Xcode compilation results on unsigned runners.
+inputs:
+  task:
+    description: Make target or CI task
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify the Apple silicon toolchain
+      id: inputs
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$(uname -m)" != arm64 ]]; then
+          echo "::error::Rei requires an Apple silicon runner."
+          exit 1
+        fi
+        toolchain=$(xcodebuild -version | awk '/Build version/ {print $3}')
+        sdk=$(xcrun --sdk macosx --show-sdk-build-version)
+        echo "platform=arm64-$toolchain-$sdk" >> "$GITHUB_OUTPUT"
+        media=$(./script/build_media_tools.sh --cache-key)
+        echo "media=$media" >> "$GITHUB_OUTPUT"
+        echo "REI_CAS_PATH=$RUNNER_TEMP/rei-compiler-cache" >> "$GITHUB_ENV"
+
+    - name: Cache SwiftPM repositories and binary downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/Library/Caches/org.swift.swiftpm/repositories
+          ~/Library/Caches/org.swift.swiftpm/artifacts
+        key: swiftpm-${{ steps.inputs.outputs.platform }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Rei.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+        restore-keys: |
+          swiftpm-${{ steps.inputs.outputs.platform }}-
+
+    - name: Cache the FFmpeg bundle and completion marker
+      if: inputs.task != 'quality'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .build/media-dependencies/builds/${{ steps.inputs.outputs.media }}/bundle
+          .build/media-dependencies/builds/${{ steps.inputs.outputs.media }}/complete
+        key: media-${{ steps.inputs.outputs.media }}
+
+    - name: Cache Xcode compilation results
+      if: inputs.task == 'build' || inputs.task == 'test-cached' || inputs.task == 'analyze' || inputs.task == 'debug'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/rei-compiler-cache
+        key: cas-${{ steps.inputs.outputs.platform }}-${{ inputs.task }}-${{ hashFiles('Configuration/CompilationCache.xcconfig', 'Package.resolved') }}-${{ github.sha }}
+        restore-keys: |
+          cas-${{ steps.inputs.outputs.platform }}-${{ inputs.task }}-${{ hashFiles('Configuration/CompilationCache.xcconfig', 'Package.resolved') }}-

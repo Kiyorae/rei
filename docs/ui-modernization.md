@@ -4,17 +4,19 @@ Rei uses AppKit for the application lifecycle, menus, windows, inspectors, and m
 
 ## Window and Navigation
 
-The workspace is an `NSSplitViewController` with a conversation sidebar, a transcript, and a collapsible details inspector. The sidebar fills the window height and uses the native source-list material. Toolbar tracking separators follow the actual split views. AppKit owns the glass, selection, safe areas, and saved divider positions.
+The conversation sidebar fills the window height. Search at the top or switch the sending identity below the search field. Conversation rows show an avatar, a name, a timestamp, and up to two lines of preview text. The selection follows the conversation as the list changes. Connection status and Settings appear at the bottom.
 
-Search conversations at the top of the sidebar. The table reuses each row's avatar, labels, and constraints as conversations scroll into view. Each row shows a name and one preview line. The active identity and connection status appear at the bottom. The account menu and the standard Settings command (`⌘,`) both open the settings window. Section changes preserve pending edits until the operator saves them.
+Open Settings (`⌘,`) to switch between **Connection**, **Personas**, and **About** in the toolbar. Switching pages preserves pending edits. Choose **Save** on Connection or Personas to apply them.
 
-Details starts collapsed. Events opens a separate resizable panel below the transcript and inspector. It preserves its filter, selection, and search when closed. The direction filter distinguishes received and sent traffic. Show All resets the direction, search, and clear marker. The Log Console opens in its own window.
+**Conversation Details** (`⌥⌘I`) takes the place of the transcript. Choose a section to inspect members or shared content, then use Back to return to the overview and again to return to chat. Available sections depend on the protocol and conversation.
+
+**Raw Events** opens a resizable panel below the chat or details. It preserves its filter, selection, and search when closed. The direction filter distinguishes received and sent traffic. Show All resets the direction, search, and clear marker. The Log Console opens in its own window.
 
 ## Reading and Composing
 
 The transcript and sidebar use stable identifiers and diffable data sources. Each list finishes its active snapshot before applying another. Row reuse and summary changes preserve the selection and reading position. Loading history scrolls to the latest message. Scrolling back through history keeps that position when new messages arrive.
 
-The transcript extends beneath the floating composer. Its bottom inset follows the composer's actual height, including quotes and attachments. The reading column and composer share an 820-point maximum width. The editor scrolls internally in a short window. Jump to Latest uses a native glass button with standard keyboard and pointer feedback.
+The transcript scrolls beneath the transparent toolbar and floating composer. The contact background becomes more opaque on hover. Its bottom inset follows the composer's actual height, including quotes and attachments. The reading column and composer share an 820-point maximum width. The editor scrolls internally in a short window. Jump to Latest uses a native glass button with standard keyboard and pointer feedback.
 
 The composer places the text view and its controls in a single system glass surface. On macOS 27 the surface responds to interaction. The existing glass appearance remains available on macOS 26. Avatars use bounded ImageIO thumbnails shared by the sidebar, messages, and inspector. Markdown measurement follows content, width, and appearance changes.
 

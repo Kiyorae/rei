@@ -21,7 +21,8 @@ struct ShowcaseMedia {
     static func load(into environment: AppEnvironment) async throws -> Self {
         func load(_ name: String, _ fileExtension: String) async throws -> Asset {
             let url = try resource(name, extension: fileExtension)
-            guard let asset = await environment.ingestAttachment(at: url) else {
+            guard let asset = await environment.ingestAttachment(at: url, reportingFailure: false) else {
+                try Task.checkCancellation()
                 throw CocoaError(.fileReadCorruptFile)
             }
             return asset

@@ -33,6 +33,8 @@ final class TranscriptTableView: NSTableView {
 
 struct TranscriptRowContent {
     let message: Message
+    var startsGroup = true
+    var endsGroup = true
     let environment: AppEnvironment
     let chat: Chat
     let reply: (Message) -> Void
@@ -63,27 +65,5 @@ final class TranscriptCellView: NSTableCellView {
     func display(_ content: TranscriptRowContent) {
         messageView.display(content)
         invalidateIntrinsicContentSize()
-    }
-}
-
-@MainActor
-enum TranscriptMotion {
-    static func animateArrival(_ view: NSView, outgoing: Bool, reduceMotion: Bool) {
-        guard !reduceMotion, let layer = view.layer else { return }
-        let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = 0
-        opacity.toValue = 1
-        opacity.duration = 0.2
-        let translation = CASpringAnimation(keyPath: "transform.translation.y")
-        translation.fromValue = outgoing ? 28 : 12
-        translation.toValue = 0
-        translation.damping = 24
-        translation.stiffness = 260
-        translation.mass = 1
-        translation.duration = 0.42
-        let group = CAAnimationGroup()
-        group.animations = [opacity, translation]
-        group.duration = 0.42
-        layer.add(group, forKey: "messageArrival")
     }
 }

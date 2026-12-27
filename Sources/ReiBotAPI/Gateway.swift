@@ -9,6 +9,15 @@ extension BotAPI {
         "ReconnectCount": -1, "ReconnectInterval": 3, "ReconnectNonce": 1, "PingInterval": 30,
     ]
 
+    public nonisolated func shouldReportGatewayFailure(_ error: any Error) -> Bool {
+        if let error = error as? APIError { return error == .internalError }
+        if error is BinaryDecodingError { return false }
+        if let error = error as? SwiftProtobufError {
+            return error.code != .binaryDecodingError && error.code != .binaryStreamDecodingError
+        }
+        return true
+    }
+
     public func opened(_ socket: HTTPWebSocketConnection) async throws {
         if kind == .feishu { return }
         try await write(["op": 10, "d": ["heartbeat_interval": 30000]], to: socket)

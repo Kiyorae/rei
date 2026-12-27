@@ -13,13 +13,36 @@ let nativeSettingsPreviewRequested =
 @MainActor
 struct NativeSettingsPresentationTests {
     private static let sizes = [
-        ("min", NSSize(width: 780, height: 560)),
-        ("default", NSSize(width: 900, height: 680)),
+        ("min", NSSize(width: 540, height: 480)),
+        ("default", NSSize(width: 620, height: 720)),
     ]
     private static let appearances = [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)]
     private static let pages: [(String, ReiSettingsTab)] = [
         ("connection", .connection), ("personas", .roles), ("about", .about),
     ]
+
+    @Test("The native preferences toolbar keeps selection and titles in sync through rapid reversals")
+    func toolbarSelection() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let settings = SettingsWindowController(environment: fixture.environment, tab: .connection)
+        defer { settings.close() }
+        let window = try #require(settings.window)
+        let toolbar = try #require(window.toolbar)
+        #expect(window.toolbarStyle == .preference)
+        #expect(toolbar.displayMode == .iconAndLabel)
+        let items = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace }
+        try #require(items.map(\.label) == ["Connection", "Personas", "About"])
+        for index in [2, 1, 0] {
+            let item = items[index]
+            #expect(item.image != nil)
+            let action = try #require(item.action)
+            #expect(NSApp.sendAction(action, to: item.target, from: item))
+            prepareForDisplay(window)
+            #expect(toolbar.selectedItemIdentifier == item.itemIdentifier)
+            #expect(window.title == item.label)
+        }
+    }
 
     @Test("Settings render offscreen at minimum and default sizes in both appearances")
     func snapshots() async throws {
@@ -32,10 +55,7 @@ struct NativeSettingsPresentationTests {
         let materials = normalizeOffscreenMaterials(content)
         defer { restore(materials) }
         let output = previewDirectory
-        let sidebarTable = try #require(
-            descendants(NSTableView.self, in: content).first {
-                $0.accessibilityLabel() == "Settings Pages"
-            })
+        let toolbar = try #require(window.toolbar)
 
         for (appearanceName, appearance) in Self.appearances {
             window.appearance = NSAppearance(named: appearance)
@@ -44,15 +64,15 @@ struct NativeSettingsPresentationTests {
                 prepareForDisplay(window)
                 #expect(abs(content.bounds.width - size.width) < 1)
                 #expect(abs(content.bounds.height - size.height) < 1)
-                let split = try #require(window.contentViewController as? NSSplitViewController)
                 for (pageName, tab) in Self.pages {
                     settings.select(tab)
                     prepareForDisplay(window)
                     #expect(
-                        sidebarTable.selectedRow == settingsPageRow(for: tab),
-                        "\(pageName) \(sizeName) \(appearanceName): native sidebar selection"
+                        toolbar.selectedItemIdentifier
+                            == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)],
+                        "\(pageName) \(sizeName) \(appearanceName): native toolbar selection"
                     )
-                    let detail = split.splitViewItems[1].viewController.view
+                    let detail = content
                     if tab == .connection {
                         let popups = descendants(NSPopUpButton.self, in: detail)
                         #expect(popups.contains { $0.titleOfSelectedItem == "Milky 1.3" })
@@ -92,29 +112,26 @@ struct NativeSettingsPresentationTests {
         defer { settings.close() }
         let window = try #require(settings.window)
         let content = try #require(window.contentView)
-        let split = try #require(window.contentViewController as? NSSplitViewController)
         let materials = normalizeOffscreenMaterials(content)
         defer { restore(materials) }
-        let sidebarTable = try #require(
-            descendants(NSTableView.self, in: content).first {
-                $0.accessibilityLabel() == "Settings Pages"
-            })
+        let toolbar = try #require(window.toolbar)
         var contrastSamples: [[String: Any]] = []
         var accessibilityIssues: [String] = []
         var keyLoop: [String] = []
 
         for (appearanceName, appearanceNameValue) in Self.appearances {
             window.appearance = NSAppearance(named: appearanceNameValue)
-            window.setContentSize(NSSize(width: 900, height: 680))
+            window.setContentSize(NSSize(width: 620, height: 720))
             prepareForDisplay(window)
             for (pageName, tab) in Self.pages {
                 settings.select(tab)
                 prepareForDisplay(window)
                 #expect(
-                    sidebarTable.selectedRow == settingsPageRow(for: tab),
-                    "\(pageName) \(appearanceName): native sidebar selection"
+                    toolbar.selectedItemIdentifier
+                        == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)],
+                    "\(pageName) \(appearanceName): native toolbar selection"
                 )
-                let detail = split.splitViewItems[1].viewController.view
+                let detail = content
 
                 let expectedHeadings: [String]
                 switch tab {
@@ -168,31 +185,11 @@ struct NativeSettingsPresentationTests {
             }
         }
 
-        for (appearanceName, appearanceNameValue) in Self.appearances {
-            window.appearance = NSAppearance(named: appearanceNameValue)
-            settings.select(.connection)
-            prepareForDisplay(window)
-            let sidebar = split.splitViewItems[0].viewController.view
-            if let row = descendants(NSTableRowView.self, in: sidebar).first(where: { $0.isSelected }),
-                let label = descendants(NSTextField.self, in: row).first(where: { $0.stringValue == "Connection" })
-            {
-                let ratio = try contrastRatio(for: label, appearance: appearanceNameValue)
-                contrastSamples.append([
-                    "page": "sidebar", "appearance": appearanceName, "text": label.stringValue,
-                    "ratio": ratio, "primary": true, "fontSize": label.font?.pointSize ?? 0,
-                    "belowAA": ratio < 4.5,
-                ])
-                if ratio < 4.5 {
-                    accessibilityIssues.append("sidebar \(appearanceName) selected row contrast \(ratio)")
-                }
-            }
-        }
-
         settings.select(.connection)
         window.appearance = NSAppearance(named: .aqua)
-        window.setContentSize(NSSize(width: 780, height: 560))
+        window.setContentSize(NSSize(width: 540, height: 480))
         prepareForDisplay(window)
-        let detail = split.splitViewItems[1].viewController.view
+        let detail = content
         let host = try #require(
             descendants(NSTextField.self, in: detail).first { $0.placeholderString == "Host" })
         let port = try #require(
@@ -243,7 +240,7 @@ struct NativeSettingsPresentationTests {
                 name: "settings-accessibility.json", directory: output)
         }
         #expect(accessibilityIssues.isEmpty, "\(accessibilityIssues)")
-        #expect(keyLoop.contains("Settings Pages"))
+        #expect(keyLoop.contains("Protocol"))
         #expect(keyLoop.contains("Host") && keyLoop.contains("Port"))
         #expect(keyLoop.contains("Save Settings") && keyLoop.contains("Cancel Settings"))
         let footer = try #require(
@@ -288,7 +285,7 @@ struct NativeSettingsPresentationTests {
             let window = try #require(settings.window)
             construction.append(clock.now - start)
             let layoutStart = clock.now
-            window.setContentSize(NSSize(width: 900, height: 680))
+            window.setContentSize(NSSize(width: 620, height: 720))
             layoutOffscreen(window)
             firstLayout.append(clock.now - layoutStart)
             settings.close()
@@ -301,19 +298,18 @@ struct NativeSettingsPresentationTests {
             defer { settings.close() }
             let window = try #require(settings.window)
             window.appearance = NSAppearance(named: appearanceNameValue)
-            window.setContentSize(NSSize(width: 900, height: 680))
+            window.setContentSize(NSSize(width: 620, height: 720))
             layoutOffscreen(window)
             let content = try #require(window.contentView)
             let materials = normalizeOffscreenMaterials(content)
             defer { restore(materials) }
-            let sidebarTable = try #require(
-                descendants(NSTableView.self, in: content).first {
-                    $0.accessibilityLabel() == "Settings Pages"
-                })
+            let toolbar = try #require(window.toolbar)
             for (_, tab) in Self.pages {
                 settings.select(tab)
                 layoutOffscreen(window)
-                #expect(sidebarTable.selectedRow == settingsPageRow(for: tab))
+                #expect(
+                    toolbar.selectedItemIdentifier
+                        == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)])
             }
             for iteration in 0..<12 {
                 let (name, tab) = Self.pages[iteration % Self.pages.count]
@@ -321,7 +317,9 @@ struct NativeSettingsPresentationTests {
                 settings.select(tab)
                 layoutOffscreen(window)
                 let elapsed = clock.now - start
-                #expect(sidebarTable.selectedRow == settingsPageRow(for: tab))
+                #expect(
+                    toolbar.selectedItemIdentifier
+                        == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)])
                 pageSwitches["\(appearanceName)-\(name)", default: []].append(elapsed)
             }
             for _ in 0..<5 {
@@ -357,66 +355,19 @@ struct NativeSettingsPresentationTests {
         defer { settings.close() }
         let window = try #require(settings.window)
         let content = try #require(window.contentView)
-        let split = try #require(window.contentViewController as? NSSplitViewController)
-        let materials = normalizeOffscreenMaterials(content)
-        defer { restore(materials) }
-        let sidebarTable = try #require(
-            descendants(NSTableView.self, in: content).first {
-                $0.accessibilityLabel() == "Settings Pages"
-            })
-        var diagnostics: [[String: Any]] = []
-
-        for (appearanceName, appearance) in Self.appearances {
-            window.appearance = NSAppearance(named: appearance)
-            for (sizeName, size) in Self.sizes {
-                window.setContentSize(size)
+        for (_, size) in Self.sizes {
+            window.setContentSize(size)
+            for (_, tab) in Self.pages {
+                settings.select(tab)
                 prepareForDisplay(window)
-                settings.select(.connection)
-                prepareForDisplay(window)
-                #expect(sidebarTable.selectedRow == settingsPageRow(for: .connection))
-                let titleLabels = descendants(NSTextField.self, in: content).filter {
-                    $0.stringValue == "Settings" && !$0.isHidden && $0.alphaValue > 0
-                }
-                let detail = split.splitViewItems[1].viewController.view
-                let pageHeadings = descendants(NSTextField.self, in: detail).filter {
-                    $0.stringValue == "Connection" && !$0.isHidden && $0.alphaValue > 0
-                }
-                let sidebar = split.splitViewItems[0].viewController.view
-                let sidebarScroll = try #require(descendants(NSScrollView.self, in: sidebar).first)
-                let heading = try #require(pageHeadings.first)
-                let headingFrame = heading.convert(heading.bounds, to: content)
-                let sidebarFrame = sidebarScroll.convert(sidebarScroll.bounds, to: content)
-                let titlebarInset = max(0, content.frame.maxY - window.contentLayoutRect.maxY)
-                diagnostics.append([
-                    "appearance": appearanceName, "size": sizeName,
-                    "windowTitle": window.title, "titleVisibility": window.titleVisibility.rawValue,
-                    "contentTitleCount": titleLabels.count, "pageHeadingCount": pageHeadings.count,
-                    "safeAreaTop": content.safeAreaInsets.top, "titlebarInset": titlebarInset,
-                    "contentHeight": content.bounds.height,
-                    "headingMinY": headingFrame.minY, "headingMaxY": headingFrame.maxY,
-                    "sidebarMinY": sidebarFrame.minY, "sidebarMaxY": sidebarFrame.maxY,
-                ])
+                #expect(window.titleVisibility == .visible)
+                #expect(window.title == ["Connection", "Personas", "About"][settingsPageRow(for: tab)])
+                let scroll = try #require(descendants(NSScrollView.self, in: content).first)
+                let frame = scroll.convert(scroll.bounds, to: nil)
+                #expect(frame.maxY <= window.contentLayoutRect.maxY + 1)
+                #expect(frame.minY >= 0)
+                #expect(scroll.documentView?.bounds.width == scroll.contentView.bounds.width)
             }
-        }
-        if let output = previewDirectory {
-            try writeJSON(["diagnostics": diagnostics], name: "settings-title.json", directory: output)
-        }
-        #expect(window.title == "Settings")
-        let visibleTitleCount =
-            (window.titleVisibility == .visible ? 1 : 0)
-            + (diagnostics.first?["contentTitleCount"] as? Int ?? 0)
-        #expect(visibleTitleCount == 1, "Expected exactly one visible Settings title, found \(visibleTitleCount)")
-        #expect(diagnostics.allSatisfy { ($0["pageHeadingCount"] as? Int) == 1 })
-        for entry in diagnostics {
-            let inset = entry["titlebarInset"] as? Double ?? 0
-            let height = entry["contentHeight"] as? Double ?? 0
-            let headingMaxY = entry["headingMaxY"] as? Double ?? 0
-            let sidebarMaxY = entry["sidebarMaxY"] as? Double ?? 0
-            let headingMinY = entry["headingMinY"] as? Double ?? 0
-            let sidebarMinY = entry["sidebarMinY"] as? Double ?? 0
-            #expect(headingMaxY <= height - inset + 1, "Page heading overlaps the titlebar: \(entry)")
-            #expect(sidebarMaxY <= height - inset + 1, "Sidebar overlaps the titlebar: \(entry)")
-            #expect(headingMinY >= 0 && sidebarMinY >= 0, "Content clipped below the window: \(entry)")
         }
     }
 

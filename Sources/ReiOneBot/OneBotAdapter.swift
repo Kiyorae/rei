@@ -97,17 +97,37 @@ public final class OneBotProtocolImplementation: ProtocolImplementation, @unchec
         } catch let error as OneBotMessageError {
             return ProtocolReply(retcode: error.retcode, message: error.localizedDescription)
         } catch let error as OneBotFileError {
-            return ProtocolReply(retcode: version == .v11 ? 1400 : error.retcode, message: error.localizedDescription)
+            return ProtocolReply(
+                retcode: version == .v11 ? 1400 : error.retcode,
+                message: error.localizedDescription,
+                isInternalFailure: error.isInternalFailure
+            )
         } catch let error as PlatformError {
             return failure(error)
+        } catch let error as OneBotClientFileError {
+            return ProtocolReply(
+                retcode: version == .v11 ? 1000 : 32000,
+                message: error.localizedDescription
+            )
+        } catch let error as MediaConversionError {
+            return ProtocolReply(
+                retcode: version == .v11 ? 1000 : 20002,
+                message: error.localizedDescription,
+                isInternalFailure: isInternalFailure(error)
+            )
         } catch let error as URLError {
             return ProtocolReply(retcode: version == .v11 ? 1000 : 33000, message: error.localizedDescription)
         } catch let error as CocoaError {
-            return ProtocolReply(retcode: version == .v11 ? 1000 : 32000, message: error.localizedDescription)
+            return ProtocolReply(
+                retcode: version == .v11 ? 1000 : 32000,
+                message: error.localizedDescription,
+                isInternalFailure: !isCancellationError(error)
+            )
         } catch {
             return ProtocolReply(
                 retcode: version == .v11 ? 1000 : 20002,
-                message: error.localizedDescription
+                message: error.localizedDescription,
+                isInternalFailure: !isCancellationError(error)
             )
         }
     }
@@ -323,4 +343,13 @@ public typealias OneBotAdapter = OneBotProtocolImplementation
 /// The app version reported to peers.
 public enum ReiVersion {
     public static let current = "0.1.0"
+}
+
+private func isInternalFailure(_ error: MediaConversionError) -> Bool {
+    switch error {
+    case .unsupportedFormat, .missingAttachment, .invalidAudio:
+        false
+    case .converterUnavailable, .storageFailure, .timedOut, .failed:
+        true
+    }
 }

@@ -12,8 +12,8 @@
 Demo mode uses an isolated in-memory database, preferences, and media cache with one group chat
 and one private conversation. It simulates a message or state change every four seconds and
 repeats the sequence after approximately two minutes. Switching conversations or scrolling manually
-pauses playback; the **Demo** menu controls playback and automatic scrolling. The demo never opens
-the normal chat database and does not require an external bot.
+pauses playback. Use the **Simulation** menu to resume playback or toggle **Auto-follow**.
+The demo never opens the normal chat database and does not require an external bot.
 
 An embedded Milky client connects to a local service on an automatically assigned `127.0.0.1`
 port using a token generated for each connection. The sidebar reports the actual `get_login_info`
@@ -30,7 +30,7 @@ the animated GIF, sound, and video using ImageIO and the bundled FFmpeg build.
 
 ### Prerequisites
 
-- macOS 26 or later to run Rei. For development, use a macOS version supported by your selected Xcode.
+- An Apple silicon Mac with macOS 26 or later to run Rei. For development, use a macOS version supported by your selected Xcode.
 - A full installation of Xcode 26.6 or newer with the macOS 26 or newer SDK. Command Line Tools alone do not
   include the complete SDK and Swift compiler plugins required by this project.
 - Optionally, install `xcodes` to select the repository's recommended stable Xcode version.
@@ -78,7 +78,7 @@ tests used by the application, so `swift run` does not produce a runnable Rei ap
 
 ### Build and Run from the Command Line
 
-Build and launch a Debug app for the host architecture, then verify that its process started:
+Build and launch a Debug app for arm64, then verify that its process started:
 
 ```sh
 ./script/build_and_run.sh --verify
@@ -91,11 +91,11 @@ and launches `.build/xcode/Build/Products/Debug/Rei.app`. Use `--debug` to launc
 To build without launching, use the repository targets:
 
 ```sh
-make build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$(uname -m)"
+make build BUILD_CONFIGURATION=Debug
 make build
 ```
 
-The second command produces an unsigned Universal 2 Release app at
+The second command produces an unsigned arm64 Release app at
 `.build/xcode/Build/Products/Release/Rei.app`. Both commands prepare the required media tools and
 use the shared Xcode scheme. Local builds do not require an Apple Developer account. Distribution
 builds use the protected release workflow; see [RELEASING.md](../RELEASING.md) for signing,
@@ -125,14 +125,26 @@ architecture, compiler flags, dependency pins, and sources. Changed inputs legit
 The check then edits one fixed source literal in a third worktree. It requires a warm rebuild to
 retain at least 80% cache hits, to record at least one miss, and to contain the edited literal in
 the product's Mach-O binary. Set `CACHE_INVALIDATION_CHECK=0` to skip that pass.
-To measure the Universal 2 release configuration instead of native Debug, run
-`CACHE_CONFIGURATION=Release CACHE_ARCHS="arm64 x86_64" make cache-check`.
+To measure the arm64 Release configuration, run
+`CACHE_CONFIGURATION=Release make cache-check`.
 Use `CACHE_PRODUCT=tests make cache-check` to include the package's test bundle in the measurement.
 
 App Sandbox is currently disabled because protocol clients may provide arbitrary local absolute
 paths for message attachments. A sandboxed app cannot read those paths without user-mediated
 authorization. Supporting Mac App Store distribution would therefore require redesigning the file
 transfer contract rather than merely enabling the sandbox.
+
+### GitHub Actions caches
+
+The six CI tasks run in parallel across Xcode 26.6 and 27.2. CI and the three unsigned release
+checks share SwiftPM downloads by toolchain and dependency pins. The media cache uses the same
+fingerprint as the local build, covering the lockfile, build and verification scripts, Xcode, SDK,
+deployment target, and architecture. Each restored FFmpeg binary passes verification before use.
+
+Xcode build, analysis, and test jobs reuse compiler results from earlier commits for the same task,
+toolchain, cache settings, and package pins. The cross-worktree benchmark creates an empty CAS for
+each run. The adapter tests cache pip downloads and recreate the virtual environment. The signing
+job prepares its own dependencies on a fresh runner.
 
 ## Quality Checks
 
@@ -151,7 +163,7 @@ The script invokes `make check`, which runs:
    OneBot, and Milky.
 2. `make test-cached` — runs the package test suite through Xcode's shared compilation cache with
    warnings treated as errors.
-3. `make build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$(uname -m)"` — builds the host-architecture
+3. `make build BUILD_CONFIGURATION=Debug` — builds the arm64
    Debug `.app` bundle with warnings treated as errors.
 
 It stops at the first failure. Individual validation targets can also be run directly:
@@ -184,7 +196,7 @@ make test
 The test suite lives in SwiftPM (`Tests/ReiTests`) to preserve white-box access to package
 internals. `make test-cached` runs `ReiTests` through `Configuration/PackageTests.xcworkspace` so
 test builds share Xcode's compilation cache across worktrees; `make test` runs `swift test`
-directly. Both targets prepare the host-architecture media tools first, supply `REI_TEST_FFMPEG` to
+directly. Both targets prepare the arm64 media tools first, supply `REI_TEST_FFMPEG` to
 conversion tests, treat warnings as errors, and accept `TEST_FILTER=<SuiteOrTest>` to run a subset
 without producing an `.app` bundle. Ensure that `xcode-select` or `DEVELOPER_DIR` points to a full
 Xcode installation before running them.
@@ -221,9 +233,9 @@ installation is required. See [bundled media tools](../RELEASING.md#bundled-medi
 
 ## Native Chat and Markdown
 
-An AppKit table reuses message rows and preserves the reading position. The split-view workspace
-keeps the conversation sidebar, transcript, collapsible **Conversation Details** inspector (`⌥⌘I`),
-and bottom **Raw Events** panel independently resizable. Messages support headings, lists, quotes,
+An AppKit table reuses message rows and preserves the reading position. **Conversation Details**
+(`⌥⌘I`) replaces the transcript in the main pane. The conversation sidebar and bottom **Raw Events**
+panel stay accessible while you browse details. Messages support headings, lists, quotes,
 links, highlighted code, tables, and math. Copy Text and the protocol APIs preserve the original
 Markdown. Images, animated GIFs, audio, video, and files use Rei's native attachment views.
 
@@ -272,9 +284,30 @@ process. On-disk logs live in the application cache directory and use a 5 MiB ac
 five rotated files. Every export creates a unique directory at the chosen location containing raw
 JSON Lines records and a structured summary, without overwriting previous exports.
 
+## Sentry diagnostics
+
+The app starts Sentry before creating its AppKit delegate. **Settings → About → Privacy**
+controls reporting immediately and persists the choice across launches. Debug and Release builds
+use the public client DSN for `balconyjh/rei-macos` defined in `Sources/ReiLogging/SentryReporting.swift`.
+
+Handled reports use fixed event names, operation and category labels, an allowlisted error domain,
+and protocol and transport labels for connection failures. Repeated failures of the same kind
+and protocol are limited to one per minute. Sentry logs carry the failure category. Crash reports
+keep exception categories, instruction addresses, and binary identifiers for symbolication.
+Rei strips exception text, local paths, user context, request data, breadcrumbs, and attachments.
+The raw traffic inspector and exported log files stay local. The default Sentry project enables
+**Prevent Storing of IP Addresses** and removes inferred geographic data with the advanced
+scrubbing rule `[Remove] [Anything] from [$user.geo.**]`. Configure both settings if you switch
+projects. [Sentry server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/#geographic-information)
+
+The only performance traces are `workspace.open` and `session.start`. Debug builds sample all of them
+in `development`. Release builds sample 10% in `production`. Sentry derives the release from the app
+bundle version and build number. The [release workflow](../RELEASING.md#repository-configuration)
+uploads the matching dSYM for native crash symbolication when its Sentry token is configured.
+
 ## Releases
 
-[GitHub Releases](https://github.com/Kiyorae/rei/releases) provide Universal 2 ZIP and
+[GitHub Releases](https://github.com/Kiyorae/rei/releases) provide arm64 ZIP and
 DMG downloads for macOS 26 or later. Published application bundles are signed with Developer ID,
 notarized by Apple, stapled for offline Gatekeeper verification, and accompanied by SHA-256
 checksums and GitHub build provenance. See [RELEASING.md](../RELEASING.md) for the complete trust and
@@ -284,7 +317,7 @@ recovery model.
 
 [CI runs](https://github.com/Kiyorae/rei/actions/workflows/ci.yml) provide a
 `Rei-developer-<commit>` artifact after the Release Build job succeeds, including manual runs.
-These Universal 2 builds require no Apple signing credentials and are retained for 14 days.
+These arm64 builds require no Apple signing credentials and are retained for 14 days.
 They use ad-hoc signatures for local execution, with no Developer ID signature or notarization.
 
 Download and extract the Actions artifact, verify the enclosed ZIP with `shasum -a 256 -c

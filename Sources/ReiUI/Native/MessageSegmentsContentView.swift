@@ -9,7 +9,7 @@ final class MessageSegmentsContentView: NSStackView {
 
     init(
         _ segments: [MessageSegment], environment: AppEnvironment, chat: Chat, reveal: ((Message.ID) -> Void)? = nil,
-        context: MessageReferenceContext? = nil
+        context: MessageReferenceContext? = nil, onBlue: Bool = false
     ) {
         self.environment = environment
         self.chat = chat
@@ -22,7 +22,7 @@ final class MessageSegmentsContentView: NSStackView {
             let view: NSView
             switch segment {
             case .text(let text):
-                let markdown = MarkdownMessageView(source: text)
+                let markdown = MarkdownMessageView(source: text, onBlue: onBlue)
                 markdown.onSizeChange = { [weak self] in self?.onSizeChange?() }
                 view = markdown
             case .mention(let id):
@@ -48,6 +48,7 @@ final class MessageSegmentsContentView: NSStackView {
             case .unsupported(let type, _):
                 view = NativeUI.label("Unsupported message segment: \(type)", secondary: true)
             }
+            if onBlue { (view as? NSTextField)?.textColor = .white }
             addArrangedSubview(view)
             if view is MarkdownMessageView || view is MessageQuoteView {
                 view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
@@ -121,9 +122,15 @@ final class MessageQuoteView: NSView, NSGestureRecognizerDelegate {
         click.isEnabled = false
         addGestureRecognizer(click)
         let row = NativeUI.row([text, button], spacing: 8)
-        row.edgeInsets = NSEdgeInsets(top: 8, left: 18, bottom: 8, right: 10)
         row.detachesHiddenViews = true
-        NativeUI.embed(row, in: self)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+        ])
     }
 
     @available(*, unavailable)
@@ -152,12 +159,13 @@ final class MessageQuoteView: NSView, NSGestureRecognizerDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let background = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
-        NSColor.controlBackgroundColor.withAlphaComponent(0.55).setFill()
+        let background = NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10)
+        NSColor.labelColor.withAlphaComponent(0.06).setFill()
         background.fill()
         let marker = NSBezierPath(
-            roundedRect: NSRect(x: 8, y: 8, width: 2, height: max(0, bounds.height - 16)), xRadius: 1, yRadius: 1)
-        NSColor.secondaryLabelColor.setFill()
+            roundedRect: NSRect(x: 7, y: 7, width: 2.5, height: max(0, bounds.height - 14)),
+            xRadius: 1.25, yRadius: 1.25)
+        NSColor.controlAccentColor.withAlphaComponent(0.75).setFill()
         marker.fill()
     }
 
@@ -186,6 +194,7 @@ final class MessageQuoteView: NSView, NSGestureRecognizerDelegate {
                 }
             } catch is CancellationError {
             } catch {
+                environment.recordStoreObservationFailure(error)
                 author.stringValue = "Reply"
                 previewText.stringValue = error.localizedDescription
                 button.isHidden = true

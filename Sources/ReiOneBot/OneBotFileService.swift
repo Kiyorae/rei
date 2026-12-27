@@ -7,23 +7,39 @@ enum OneBotFileError: Error, LocalizedError {
     case invalid(String)
     case unsupported(String)
     case unavailable(String)
+    case storageFailure(String)
     case unknownFile
 
     var retcode: Int {
         switch self {
         case .invalid: 10003
         case .unsupported: 10004
-        case .unavailable: 32000
+        case .unavailable, .storageFailure: 32000
         case .unknownFile: 35000
+        }
+    }
+
+    var isInternalFailure: Bool {
+        switch self {
+        case .storageFailure: true
+        case .invalid, .unsupported, .unavailable, .unknownFile: false
         }
     }
 
     var errorDescription: String? {
         switch self {
-        case .invalid(let message), .unsupported(let message), .unavailable(let message): message
+        case .invalid(let message), .unsupported(let message), .unavailable(let message),
+            .storageFailure(let message):
+            message
         case .unknownFile: "Unknown file_id"
         }
     }
+}
+
+struct OneBotClientFileError: Error, LocalizedError {
+    let underlying: CocoaError
+
+    var errorDescription: String? { underlying.localizedDescription }
 }
 
 /// File-transfer state belongs to the connection implementation. Completed files
@@ -54,7 +70,11 @@ actor OneBotFileService {
         case "path":
             let path = try string("path", from: call)
             guard path.hasPrefix("/") else { throw OneBotFileError.invalid("path must be absolute") }
-            data = try await resolver.read(from: URL(fileURLWithPath: path), headers: [:])
+            do {
+                data = try await resolver.read(from: URL(fileURLWithPath: path), headers: [:])
+            } catch let error as CocoaError {
+                throw OneBotClientFileError(underlying: error)
+            }
         case "url":
             let address = try string("url", from: call)
             guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
@@ -183,14 +203,14 @@ actor OneBotFileService {
 
     private func store(_ data: Data, name: String) async throws -> Asset {
         guard let asset = await resolver.store(data: data, name: name) else {
-            throw OneBotFileError.unavailable("Could not store uploaded file")
+            throw OneBotFileError.storageFailure("Could not store uploaded file")
         }
         return asset
     }
 
     private func data(for asset: Asset) async throws -> Data {
         guard let data = await resolver.data(for: asset) else {
-            throw OneBotFileError.unavailable("File is unavailable")
+            throw OneBotFileError.storageFailure("File is unavailable")
         }
         return data
     }

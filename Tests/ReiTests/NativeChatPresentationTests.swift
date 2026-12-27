@@ -10,6 +10,77 @@ import Testing
 @Suite("Native Chat Presentation", .serialized)
 @MainActor
 struct NativeChatPresentationTests {
+    @Test("Switches keep the transcript visible until the next query resolves and switch drafts immediately")
+    func chatSwitchContinuity() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let model = fixture.environment
+        try await model.store.save(Group(id: fixture.chat.peerID, name: "Test Group"))
+        try await model.store.save(fixture.message(1))
+        model.selectChat(fixture.chat)
+        for _ in 0..<100 where model.messages.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(model.messages.count == 1)
+        let controller = ConversationViewController(environment: model, showcase: nil)
+        let host = window(for: controller, size: NSSize(width: 680, height: 520))
+        defer { close(host) }
+        try await settle(controller.view)
+        let original = try #require(controller.children.compactMap { $0 as? TranscriptController }.first)
+        let other = Chat(scene: .group, peerID: "other", selfID: "bot")
+        model.selectedChat = other
+        model.messages = []
+        model.isLoadingMessages = true
+        for _ in 0..<10 { await Task.yield() }
+        let composer = try #require(controller.children.compactMap { $0 as? ComposerViewController }.first)
+        #expect(composer.session.key.chat == other)
+        #expect(original.parent === controller && !original.view.isHidden)
+        model.selectedChat = fixture.chat
+        model.messages = [fixture.message(2)]
+        model.isLoadingMessages = false
+        try await settle(controller.view)
+        #expect(original.messages.map(\.id) == [fixture.message(2).id])
+        #expect(original.view.superview?.layer?.animation(forKey: "pageTransitionOpacity") == nil)
+    }
+
+    @Test("New Group opens the saved conversation with zero, one or two existing personas")
+    func newGroupFlow() async throws {
+        for count in 0...2 {
+            let fixture = try await Fixture(personaCount: count)
+            defer { fixture.remove() }
+            let environment = fixture.environment
+            let controller = ConversationViewController(environment: environment, showcase: nil)
+            let host = window(for: controller, size: NSSize(width: 680, height: 520))
+            defer { close(host) }
+            try await settle(controller.view)
+            if count == 2 { await environment.setBotUser("bot") }
+            let start = try #require(descendants(NSButton.self, in: controller.view).first { $0.title == "New Group" })
+            #expect(!start.isHiddenOrHasHiddenAncestor)
+            start.performClick(nil)
+            try await settle(controller.view)
+            let sheet = try #require(host.attachedSheet?.contentViewController as? NewGroupController)
+            let submit = try #require(descendants(NSButton.self, in: sheet.view).first { $0.title == "Create Group" })
+            #expect(!submit.isEnabled)
+            #expect(try await environment.store.allUsers().count == count)
+            sheet.name.stringValue = "  Test Group  "
+            sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: sheet.name))
+            #expect(submit.isEnabled)
+            try snapshot(sheet.view, name: "new-group-\(count)")
+            submit.performClick(nil)
+            for _ in 0..<20 where environment.selectedChat == nil { try await Task.sleep(for: .milliseconds(50)) }
+            try await settle(controller.view)
+            let chat = try #require(environment.selectedChat)
+            #expect(chat.scene == .group)
+            #expect(chat.selfID == environment.botUserID)
+            #expect(environment.groups.first { $0.id == chat.peerID }?.name == "Test Group")
+            #expect(environment.users.count == 2)
+            let members = try await environment.store.members(groupID: chat.peerID)
+            #expect(members.count == 2)
+            #expect(members.contains { $0.role == .owner && $0.userID == environment.activeUserID })
+            #expect(members.contains { $0.userID == chat.selfID })
+        }
+    }
+
     @Test("Code blocks use the available reading width while short messages remain compact")
     func richMessageWidth() async throws {
         let fixture = try await Fixture()
@@ -374,9 +445,9 @@ struct NativeChatPresentationTests {
 
         composer.editor.string = Array(repeating: "A line in the expanded reply.", count: 12).joined(separator: "\n")
         composer.textDidChange(Notification(name: NSText.didChangeNotification, object: composer.editor))
-        window.setContentSize(NSSize(width: 480, height: 300))
+        window.setContentSize(NSSize(width: 480, height: 245))
         try await settle(controller.view)
-        #expect(abs(controller.view.bounds.height - 300) < 1, "Expanded drafts must not resize their host window")
+        #expect(abs(controller.view.bounds.height - 245) < 1, "Expanded drafts must not resize their host window")
         let compactComposer = composer.view.convert(composer.view.bounds, to: controller.view)
         let compactViewport = viewport.convert(viewport.bounds, to: controller.view)
         #expect(compactViewport.contains(compactComposer))
@@ -395,7 +466,36 @@ struct NativeChatPresentationTests {
                 >= composer.view.convert(composer.view.bounds, to: controller.view).maxY)
     }
 
-    @Test("Only new messages animate; historical loads and reduced motion remain still")
+    @Test("The first message sent from the direct chat composer animates after the empty state closes")
+    func firstSendMotion() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let environment = fixture.environment
+        let controller = ConversationViewController(environment: environment, showcase: nil)
+        let host = window(for: controller, size: NSSize(width: 680, height: 500))
+        defer { close(host) }
+        try await settle(controller.view)
+        await environment.setBotUser("bot")
+        environment.setActiveUser("author")
+        try await environment.addFriend("author")
+        environment.selectChat(Chat(scene: .friend, peerID: "author", selfID: "bot"))
+        try await settle(controller.view)
+        let composer = try #require(controller.children.compactMap { $0 as? ComposerViewController }.first)
+        let transcript = try #require(controller.children.compactMap { $0 as? TranscriptController }.first)
+        composer.session.draft.text = "你好"
+        composer.submit()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while transcript.messages.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(transcript.messages.count == 1)
+        #expect(!transcript.view.isHidden)
+        let row = try #require(transcript.tableView.rowView(atRow: 0, makeIfNecessary: false))
+        let animation = row.layer?.animation(forKey: "messageArrival")
+        #expect((animation is CAAnimationGroup) == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    @Test("Sent messages rise and incoming messages fade while following the conversation")
     func arrivalMotion() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -409,12 +509,25 @@ struct NativeChatPresentationTests {
         #expect(initial.layer?.animation(forKey: "messageArrival") == nil)
         messages.append(fixture.message(1))
         controller.update(messages: messages, isLoading: false, reduceMotion: false, reveal: nil)
-        let arrival = try #require(controller.tableView.rowView(atRow: 1, makeIfNecessary: true))
-        #expect(arrival.layer?.animation(forKey: "messageArrival") != nil)
-        messages.append(fixture.message(2))
+        let sent = try #require(controller.tableView.rowView(atRow: 1, makeIfNecessary: true))
+        let send = try #require(sent.layer?.animation(forKey: "messageArrival") as? CAAnimationGroup)
+        let paths = send.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath }
+        #expect(paths == ["transform.translation.y", "opacity"])
+        try await settle(controller.view)
+        var incoming = fixture.message(2)
+        incoming.senderID = "bot"
+        messages.append(incoming)
+        controller.update(messages: messages, isLoading: false, reduceMotion: false, reveal: nil)
+        let arrival = try #require(controller.tableView.rowView(atRow: 2, makeIfNecessary: true))
+        let animation = try #require(arrival.layer?.animation(forKey: "messageArrival") as? CABasicAnimation)
+        #expect(animation.keyPath == "opacity")
+        try await settle(controller.view)
+        var next = fixture.message(3)
+        next.senderID = "bot"
+        messages.append(next)
         controller.update(messages: messages, isLoading: false, reduceMotion: true, reveal: nil)
         try await settle(controller.view)
-        let reduced = try #require(controller.tableView.rowView(atRow: 2, makeIfNecessary: true))
+        let reduced = try #require(controller.tableView.rowView(atRow: 3, makeIfNecessary: true))
         #expect(reduced.layer?.animation(forKey: "messageArrival") == nil)
     }
 
@@ -523,27 +636,25 @@ struct NativeChatPresentationTests {
         try await settle(controller.view)
         #expect(controller.splitViewItems.count == 2)
         #expect(controller.workbench.splitViewItems.count == 2)
-        #expect(controller.content.splitViewItems.count == 2)
         #expect(!controller.workbench.splitView.isVertical)
-        #expect(controller.content.splitView.isVertical)
         let inspector = controller.inspector
         let events = controller.events
         controller.sidebarItem.isCollapsed = true
-        controller.inspectorItem.isCollapsed = true
+        controller.setInspectorVisible(false)
         controller.eventsItem.isCollapsed = true
         #expect(controller.sidebarItem.isCollapsed)
-        #expect(controller.inspectorItem.isCollapsed)
+        #expect(!controller.isInspectorVisible)
         #expect(!controller.isEventsVisible)
         controller.sidebarItem.isCollapsed = false
-        controller.inspectorItem.isCollapsed = false
+        controller.setInspectorVisible(true)
         controller.eventsItem.isCollapsed = false
         try await settle(controller.view)
         #expect(!controller.sidebarItem.isCollapsed)
-        #expect(!controller.inspectorItem.isCollapsed)
+        #expect(controller.isInspectorVisible)
         #expect(controller.isEventsVisible)
         #expect(controller.inspector === inspector)
         #expect(controller.events === events)
-        #expect(controller.conversation.view.bounds.width >= 400)
+        #expect(controller.detailStack.view.bounds.width >= 400)
     }
 
     @Test("List content follows item identities when section rows move and disappear")
@@ -697,7 +808,7 @@ struct NativeChatPresentationTests {
         #expect(submissions == 1)
     }
 
-    @Test("Native settings fit both appearances, preserve drafts across sidebar pages, and validate before saving")
+    @Test("Native settings fit both appearances, preserve drafts across toolbar pages, and validate before saving")
     func settingsDrafts() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -708,19 +819,18 @@ struct NativeChatPresentationTests {
         layoutOffscreen(window)
         defer { settings.close() }
         let content = try #require(window.contentView)
-        let split = try #require(window.contentViewController as? NSSplitViewController)
-        let pages = try #require(
-            descendants(NSTableView.self, in: content).first { $0.accessibilityLabel() == "Settings Pages" })
-        #expect(pages.numberOfRows == 3)
-        for size in [NSSize(width: 900, height: 680), NSSize(width: 780, height: 560)] {
+        let toolbar = try #require(window.toolbar)
+        let pages = settings.toolbarSelectableItemIdentifiers(toolbar)
+        try #require(pages.count == 3)
+        for size in [NSSize(width: 620, height: 720), NSSize(width: 540, height: 480)] {
             window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 window.appearance = NSAppearance(named: appearance)
                 for (index, name) in ["connection", "personas", "about"].enumerated() {
-                    pages.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                    settings.select([ReiSettingsTab.connection, .roles, .about][index])
                     try await settle(content)
-                    #expect(pages.selectedRow == index)
-                    let detail = split.splitViewItems[1].viewController.view
+                    #expect(toolbar.selectedItemIdentifier == pages[index])
+                    let detail = content
                     let scroll = try #require(descendants(NSScrollView.self, in: detail).first)
                     #expect(scroll.bounds.height > 200, "Settings retain a usable scrolling area at minimum size")
                     #expect(abs(scroll.documentVisibleRect.minY) < 1, "Each settings page begins at its first section")
@@ -735,9 +845,7 @@ struct NativeChatPresentationTests {
                     }
                     for choice in descendants(NSPopUpButton.self, in: detail) {
                         #expect(choice.bounds.width <= 280)
-                        #expect(
-                            choice.alignmentRect(forFrame: choice.bounds).width <= choice.intrinsicContentSize.width + 1
-                        )
+                        #expect(abs(choice.bounds.width - 240) <= 2)
                     }
                     try snapshot(
                         content,
@@ -745,16 +853,16 @@ struct NativeChatPresentationTests {
                 }
             }
         }
-        pages.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        settings.select(.roles)
         #expect(descendants(NSTextField.self, in: content).allSatisfy { $0.placeholderString != "Host" })
-        pages.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settings.select(.connection)
         let fields = descendants(NSTextField.self, in: content)
         let host = try #require(fields.first { $0.placeholderString == "Host" })
         let port = try #require(fields.first { $0.placeholderString == "Port" })
         host.stringValue = "192.0.2.10"
         port.stringValue = "0"
-        pages.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        pages.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settings.select(.roles)
+        settings.select(.connection)
         #expect(
             descendants(NSTextField.self, in: content).first { $0.placeholderString == "Host" }?.stringValue
                 == "192.0.2.10")
@@ -763,7 +871,7 @@ struct NativeChatPresentationTests {
         #expect(fixture.environment.settings.host == initialHost)
         #expect(fixture.environment.settings.port == initialPort)
         settings.select(.about)
-        #expect(pages.selectedRow == 2)
+        #expect(toolbar.selectedItemIdentifier == pages[2])
         let done = try #require(descendants(ActionButton.self, in: content).first { $0.title == "Done" })
         try activate(done)
         #expect(fixture.environment.settings.host == initialHost)
@@ -904,20 +1012,20 @@ struct NativeChatPresentationTests {
         let environment: AppEnvironment
         let chat = Chat(scene: .group, peerID: "group", selfID: "bot")
 
-        init() async throws {
+        init(personaCount: Int = 2) async throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(
                 "Rei-NativeChat-\(UUID().uuidString)")
             defaultsName = "dev.rei.tests.native-chat.\(UUID().uuidString)"
             defaults = try #require(UserDefaults(suiteName: defaultsName))
             let store = try ReiStore()
-            try await store.save(User(id: "bot", name: "Bot"))
-            try await store.save(User(id: "author", name: "Author"))
+            if personaCount > 1 { try await store.save(User(id: "bot", name: "Bot")) }
+            if personaCount > 0 { try await store.save(User(id: "author", name: "Author")) }
             environment = AppEnvironment(
                 store: store, assetStore: try AssetStore(directory: directory.appendingPathComponent("assets")),
                 appLog: AppLog(directory: directory.appendingPathComponent("logs"), emitUnifiedLog: false),
                 defaults: defaults
             )
-            environment.setActiveUser("author")
+            if personaCount > 0 { environment.setActiveUser("author") }
         }
 
         func message(_ index: Int) -> Message {

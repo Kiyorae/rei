@@ -223,14 +223,23 @@ public struct ProtocolReply: Sendable {
     /// HTTP status, for protocols served over HTTP. Milky answers `200` for
     /// everything except auth, unknown routes, and bad content types.
     public var httpStatus: Int
+    /// Whether the implementation failed internally while handling the call.
+    public var isInternalFailure: Bool
 
     public var isSuccess: Bool { retcode == 0 }
 
-    public init(retcode: Int = 0, data: JSONValue = .object([:]), message: String = "", httpStatus: Int = 200) {
+    public init(
+        retcode: Int = 0,
+        data: JSONValue = .object([:]),
+        message: String = "",
+        httpStatus: Int = 200,
+        isInternalFailure: Bool = false
+    ) {
         self.retcode = retcode
         self.data = data
         self.message = message
         self.httpStatus = httpStatus
+        self.isInternalFailure = isInternalFailure
     }
 
     public static func success(_ data: JSONValue = .object([:])) -> ProtocolReply {
@@ -248,4 +257,20 @@ public struct OutboundFrame: Sendable {
         self.payload = payload
         self.eventName = eventName
     }
+}
+
+/// Whether an error represents cooperative cancellation rather than a failure.
+package func isCancellationError(_ error: any Error) -> Bool {
+    if error is CancellationError { return true }
+    if let transportError = error as? TransportError, case .cancelled = transportError {
+        return true
+    }
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain, nsError.code == URLError.Code.cancelled.rawValue {
+        return true
+    }
+    if nsError.domain == NSCocoaErrorDomain, nsError.code == CocoaError.Code.userCancelled.rawValue {
+        return true
+    }
+    return false
 }
