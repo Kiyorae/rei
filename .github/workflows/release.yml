@@ -226,9 +226,40 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  preflight:
+    name: Release check / ${{ matrix.task }} / arm64
+    needs: validate
+    if: ${{ needs.validate.outputs.already_published != 'true' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [quality, test-cached, debug]
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      TASK: ${{ matrix.task }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/macos-cache
+        with:
+          task: ${{ matrix.task }}
+      - name: Run repository gate
+        run: |
+          if [[ "$TASK" == debug ]]; then
+            make build BUILD_CONFIGURATION=Debug
+          else
+            make "$TASK"
+          fi
+
   package:
     name: Sign, notarize, and package
-    needs: validate
+    needs: [validate, preflight]
     if: ${{ needs.validate.outputs.already_published != 'true' }}
     runs-on: xcode-27
     timeout-minutes: 90
@@ -247,7 +278,7 @@ jobs:
           ref: ${{ needs.validate.outputs.source_sha }}
           persist-credentials: false
 
-      - name: Verify checkout and repository gate
+      - name: Verify checkout and prepare signing inputs
         shell: bash
         run: |
           set -euo pipefail
@@ -259,7 +290,11 @@ jobs:
             echo "::error::Checkout resolved to $checked_out_sha instead of $SOURCE_SHA."
             exit 1
           fi
-          make check
+          # Prepare dependencies on the signing runner before installing credentials.
+          make -j2 media-tools show-settings DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData" > "$RUNNER_TEMP/prepare.log" || {
+            tail -60 "$RUNNER_TEMP/prepare.log"
+            exit 1
+          }
 
       - name: Install release credentials
         id: credentials

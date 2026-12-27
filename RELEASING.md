@@ -54,7 +54,7 @@ permission to move or delete a tag.
 
 Protect `main` with pull requests and require the single `Required Checks` status from `CI`. That
 aggregate job fails unless formatting/project validation, SwiftPM tests, the arm64 release
-build, and the macOS 27 adapter/cache gate all succeed, so the branch rule does not need to track
+build, static analysis, adapter tests, and the cross-worktree cache check all succeed, so the branch rule does not need to track
 each internal job name separately.
 
 Create a protected GitHub environment named `release`. Restrict its deployment branch to `main`;
@@ -114,8 +114,9 @@ time; use a controlled self-hosted runner if release reproduction requires a ful
 3. CI validates the resulting `main` commit.
 4. `Auto Tag` creates an immutable annotated `vMAJOR.MINOR.PATCH` tag when that version has not been
    tagged before.
-5. The `Release` workflow validates the tag against current `main`, waits for any configured
-   `release` environment approval, then builds an arm64 archive.
+5. The `Release` workflow validates the tag against current `main` and runs quality checks, package tests,
+   and a Debug build in parallel at the verified commit. After all three pass and any configured
+   `release` environment approval, a fresh runner builds the arm64 archive.
 6. The workflow exports with a Developer ID Application identity, submits the app and disk image to
    Apple's notary service, staples both tickets, validates Gatekeeper policy, and publishes the
    GitHub Release.

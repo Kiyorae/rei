@@ -21,18 +21,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  quality:
-    name: Quality
-    runs-on: macos-26
-    timeout-minutes: 15
+  checks:
+    name: ${{ matrix.name }} / arm64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Quality, task: quality, runner: macos-26, xcode: '26.6'}
+          - {name: SwiftPM Tests, task: test, runner: macos-26, xcode: '26.6'}
+          - {name: Adapter Tests, task: test-cached, runner: xcode-27, xcode: '27.2'}
+          - {name: Cross-Worktree Cache, task: cache-check, runner: xcode-27, xcode: '27.2'}
+          - {name: Static Analysis, task: analyze, runner: xcode-27, xcode: '27.2'}
+          - {name: Release Build, task: build, runner: xcode-27, xcode: '27.2'}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      TASK: ${{ matrix.task }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/macos-cache
+        with:
+          task: ${{ matrix.task }}
+
       - name: Show runner context
+        if: matrix.task == 'quality'
         run: |
           echo "Runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
           echo "Image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
@@ -41,68 +57,36 @@ jobs:
           swift --version
           xcrun swift-format --version
 
-      - name: Check source and project metadata
-        run: make quality
-
-  test:
-    name: Tests
-    runs-on: macos-26
-    timeout-minutes: 25
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      TEST_LOG: test.log
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Run SwiftPM tests
-        run: |
-          set -o pipefail
-          make test 2>&1 | tee "$TEST_LOG"
-
-      - name: Upload test log
-        if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: test-log
-          path: ${{ env.TEST_LOG }}
-          if-no-files-found: warn
-          retention-days: 14
-
-  build:
-    name: Release Build
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      BUILD_LOG: release-build.log
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Show build settings
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
+        if: matrix.task == 'build' && github.event_name == 'workflow_dispatch' && inputs.debug_enabled
         run: make show-settings
 
-      - name: Build arm64 release configuration
-        run: |
-          set -o pipefail
-          make build DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData" 2>&1 | tee "$BUILD_LOG"
+      - name: Cache Python adapter downloads
+        if: matrix.task == 'test-cached'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Tests/Interop/requirements.txt') }}
 
-      - name: Analyze release configuration
+      - name: Install bot adapters
+        if: matrix.task == 'test-cached'
         run: |
-          set -o pipefail
-          make analyze DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData" 2>&1 | tee -a "$BUILD_LOG"
+          python3 -m venv .build/interop-env
+          .build/interop-env/bin/python -m pip install -r Tests/Interop/requirements.txt
+          echo "REI_INTEROP_PYTHON=$PWD/.build/interop-env/bin/python" >> "$GITHUB_ENV"
 
-      - name: Verify release architecture
-        run: make verify-arm64 DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData"
+      - name: Run ${{ matrix.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          make "$TASK" 2>&1 | tee "$RUNNER_TEMP/$TASK.log"
 
       - name: Package developer app
-        run: ./script/package-developer.sh "$RUNNER_TEMP/DerivedData/Build/Products/Release/Rei.app" .build/developer
+        if: matrix.task == 'build'
+        run: ./script/package-developer.sh .build/xcode/Build/Products/Release/Rei.app .build/developer
 
       - name: Upload developer app
+        if: matrix.task == 'build'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Rei-developer-${{ github.sha }}
@@ -111,58 +95,28 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      - name: Upload build log
-        if: ${{ always() }}
+      - name: Upload task log
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-build-log
-          path: ${{ env.BUILD_LOG }}
+          name: ${{ matrix.task }}-log
+          path: ${{ runner.temp }}/${{ matrix.task }}.log
           if-no-files-found: warn
           retention-days: 14
-
-  macos-27:
-    name: macOS 27 and Cross-Worktree Cache
-    runs-on: xcode-27
-    timeout-minutes: 40
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test on macOS 27 with real bot adapters
-        run: |
-          python3 -m venv .build/interop-env
-          .build/interop-env/bin/python -m pip install -r Tests/Interop/requirements.txt
-          REI_INTEROP_PYTHON="$PWD/.build/interop-env/bin/python" make test-cached
-      - name: Verify clean cross-worktree reuse
-        run: make cache-check
 
   result:
     name: Required Checks
     if: always()
-    needs:
-      - quality
-      - test
-      - build
-      - macos-27
+    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require every CI layer
-        shell: bash
+      - name: Require every matrix task
         env:
-          QUALITY_RESULT: ${{ needs.quality.result }}
-          TEST_RESULT: ${{ needs.test.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          MACOS_27_RESULT: ${{ needs.macos-27.result }}
+          RESULT: ${{ needs.checks.result }}
         run: |
-          set -euo pipefail
-          for result in "$QUALITY_RESULT" "$TEST_RESULT" "$BUILD_RESULT" "$MACOS_27_RESULT"; do
-            if [[ "$result" != "success" ]]; then
-              echo "::error::At least one required CI layer did not succeed."
-              exit 1
-            fi
-          done
-          echo "All required CI layers succeeded."
+          if [[ "$RESULT" != success ]]; then
+            echo "::error::At least one required CI task did not succeed."
+            exit 1
+          fi

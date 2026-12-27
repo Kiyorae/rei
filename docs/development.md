@@ -134,6 +134,18 @@ paths for message attachments. A sandboxed app cannot read those paths without u
 authorization. Supporting Mac App Store distribution would therefore require redesigning the file
 transfer contract rather than merely enabling the sandbox.
 
+### GitHub Actions caches
+
+The six CI tasks run in parallel across Xcode 26.6 and 27.2. CI and the three unsigned release
+checks share SwiftPM downloads by toolchain and dependency pins. The media cache uses the same
+fingerprint as the local build, covering the lockfile, build and verification scripts, Xcode, SDK,
+deployment target, and architecture. Each restored FFmpeg binary passes verification before use.
+
+Xcode build, analysis, and test jobs reuse compiler results from earlier commits for the same task,
+toolchain, cache settings, and package pins. The cross-worktree benchmark creates an empty CAS for
+each run. The adapter tests cache pip downloads and recreate the virtual environment. The signing
+job prepares its own dependencies on a fresh runner.
+
 ## Quality Checks
 
 The repository uses `swift-format` from the selected Xcode toolchain. Its complete rule set is
