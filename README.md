@@ -51,6 +51,13 @@ members, files, announcements, and highlights where the selected protocol suppor
 
 [Workspace guide](docs/ui-modernization.md) · [Demo and development](docs/development.md#demo-mode)
 
+### Diagnostics
+
+Rei sends crash reports, error categories, and sampled workspace and protocol startup timings
+to Sentry by default. Turn off **Send diagnostics to Sentry** in **Settings → About → Privacy**
+at any time. Message contents, account IDs, credentials, file paths, and raw traffic stay out
+of reports. [Diagnostic fields and configuration](docs/development.md#sentry-diagnostics)
+
 <details>
 <summary>More examples from an earlier build</summary>
 

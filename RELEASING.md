@@ -19,7 +19,7 @@ To build and package locally:
 make package-developer
 ```
 
-The target builds and verifies the arm64 architecture, then writes to `.build/developer`. Packaging
+The target builds and verifies the arm64 app, embedded frameworks, and FFmpeg, then writes to `.build/developer`. Packaging
 signs a temporary copy and leaves the build product unchanged. Existing output files are rejected;
 move previous artifacts elsewhere before packaging again. To package an already built app into a
 fresh directory, use `./script/package-developer.sh <app-path> <output-directory>`.

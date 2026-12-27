@@ -56,6 +56,7 @@ public final class AppLog: Sendable {
     private let sessionID: UUID
     private let subsystem: String
     private let emitUnifiedLog: Bool
+    private let report: (@Sendable (AppLogEvent) -> Void)?
 
     /// The single standard pipeline for this application process.
     ///
@@ -77,7 +78,8 @@ public final class AppLog: Sendable {
             maxRotatedFiles: 5,
             maxEntries: 1000,
             emitUnifiedLog: true,
-            subsystem: bundleIdentifier
+            subsystem: bundleIdentifier,
+            report: SentryReporting.record
         )
     }()
 
@@ -88,7 +90,8 @@ public final class AppLog: Sendable {
         maxEntries: Int = 1000,
         emitUnifiedLog: Bool = false,
         subsystem: String = "ReiTests",
-        sessionID: UUID = UUID()
+        sessionID: UUID = UUID(),
+        report: (@Sendable (AppLogEvent) -> Void)? = nil
     ) {
         let logDirectory = directory.appendingPathComponent("Logs", isDirectory: true)
         try? FileManager.default.createDirectory(
@@ -102,6 +105,7 @@ public final class AppLog: Sendable {
         self.sessionID = sessionID
         self.subsystem = subsystem
         self.emitUnifiedLog = emitUnifiedLog
+        self.report = report
         state = Mutex(
             PipelineState(
                 logDirectory: logDirectory,
@@ -114,7 +118,7 @@ public final class AppLog: Sendable {
 
     @discardableResult
     public func record(_ event: AppLogEvent) -> AppLogRecord {
-        state.withLock { state in
+        let record = state.withLock { state in
             state.nextSequence &+= 1
             let record = AppLogRecord(
                 sessionID: sessionID,
@@ -148,6 +152,8 @@ public final class AppLog: Sendable {
             }
             return record
         }
+        report?(event)
+        return record
     }
 
     public func snapshot() -> AppLogSnapshot {

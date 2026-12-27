@@ -46,6 +46,8 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
     }
 
     private func openWorkspace(demoMode: Bool, preserveFrame: Bool) throws {
+        let finish = SentryReporting.begin(.workspace)
+        defer { finish() }
         let previousWindow = workspace?.window
         let previousFrame = preserveFrame ? previousWindow?.frame : nil
         demoTask?.cancel()
@@ -91,7 +93,10 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     public func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
-    public func applicationWillTerminate(_ notification: Notification) { demoTask?.cancel() }
+    public func applicationWillTerminate(_ notification: Notification) {
+        demoTask?.cancel()
+        SentryReporting.stop()
+    }
 
     private func installMenuBar() {
         let bar = NSMenu()

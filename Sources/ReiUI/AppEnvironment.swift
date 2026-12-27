@@ -923,6 +923,8 @@ public final class AppEnvironment {
         ]
 
         do {
+            let finish = SentryReporting.begin(.session)
+            defer { finish() }
             try await session.start()
             guard isCurrent(session, generation: generation) else {
                 await session.stop()

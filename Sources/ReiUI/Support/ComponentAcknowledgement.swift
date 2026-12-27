@@ -72,10 +72,10 @@ struct ComponentAcknowledgement: Identifiable {
                 "pkgconf", "pkgconf", "Build tool only", "https://github.com/pkgconf/pkgconf",
                 "ISC", "pkgconf-COPYING", "https://github.com/pkgconf/pkgconf/blob/HEAD/COPYING"
             ),
-        ] + markdownComponents
+        ] + packageComponents
     }
 
-    private static var markdownComponents: [Self] {
+    private static var packageComponents: [Self] {
         let components = [
             ("MarkdownView", "Native Markdown rendering", "Innei/MarkdownView", "MIT", "LICENSE"),
             ("Litext", "Native text layout and selection", "Lakr233/Litext", "MIT", "LICENSE"),
@@ -89,6 +89,7 @@ struct ComponentAcknowledgement: Identifiable {
             ),
             ("LRUCache", "Rendering cache", "nicklockwood/LRUCache", "MIT", "LICENSE.md"),
             ("SwiftProtobuf", "Feishu gateway frames", "apple/swift-protobuf", "Apache-2.0", "LICENSE.txt"),
+            ("Sentry", "Crash and error reporting", "getsentry/sentry-cocoa", "MIT", "LICENSE.md"),
         ]
         return components.map { name, purpose, repository, license, filename in
             let homepage = URL(string: "https://github.com/" + repository)!

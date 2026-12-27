@@ -30,6 +30,10 @@ trap cleanup EXIT
 
 # Sign a copy so packaging never changes the build product or its release identity.
 ditto "$app_path" "$staging_root/Rei.app"
+for framework in "$staging_root/Rei.app/Contents/Frameworks/"*.framework; do
+    [[ -d "$framework" ]] || continue
+    codesign --force --sign - --timestamp=none "$framework"
+done
 codesign --force --sign - --timestamp=none "$staging_root/Rei.app/Contents/MacOS/ffmpeg"
 codesign --force --sign - --timestamp=none "$staging_root/Rei.app"
 codesign --verify --deep --strict "$staging_root/Rei.app"

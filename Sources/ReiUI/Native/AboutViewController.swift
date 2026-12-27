@@ -1,4 +1,5 @@
 import AppKit
+import ReiLogging
 
 final class AboutViewController: NSViewController {
     private static let supportingTextColor = NSColor(name: "ReiAboutSupportingText") { _ in
@@ -35,6 +36,13 @@ final class AboutViewController: NSViewController {
         description.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         header.alignment = .centerX
         var sections: [NSView] = [header]
+        let crashReporting = NSButton(
+            checkboxWithTitle: "Send diagnostics to Sentry", target: self, action: #selector(crashReportingChanged(_:)))
+        crashReporting.state = SentryReporting.isEnabled ? .on : .off
+        let privacyCopy = SettingsForm.supportingLabel(
+            "Includes crashes, error categories, and startup timings. Conversations and credentials stay private.",
+            size: 11)
+        sections.append(SettingsForm.section("Privacy", [crashReporting, privacyCopy]))
         if let url = environment.store.fileURL {
             let row = NativeUI.row([
                 NativeUI.label("Conversation data"), NativeUI.spacer(),
@@ -83,6 +91,10 @@ final class AboutViewController: NSViewController {
         }
         sections.append(SettingsForm.section("Components & Licenses", components))
         view = SettingsForm.page(sections)
+    }
+
+    @objc private func crashReportingChanged(_ sender: NSButton) {
+        SentryReporting.isEnabled = sender.state == .on
     }
 
     private func link(_ title: String, _ url: String) -> NSView {

@@ -1,5 +1,5 @@
 {
-  "originHash" : "6528162f02eb22de7de2b9e3ce39e98287ac2009019f024a61bfb0ccb9a1aa07",
+  "originHash" : "806ef79ae200738db210b7c63bf0e613954431a6544f215246f2737f98649a11",
   "pins" : [
     {
       "identity" : "highlightr",
@@ -34,6 +34,15 @@
       "location" : "https://github.com/Innei/MarkdownView.git",
       "state" : {
         "revision" : "757b6fcc4b3095e84f4c0613f4b98147f49dcd09"
+      }
+    },
+    {
+      "identity" : "sentry-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getsentry/sentry-cocoa.git",
+      "state" : {
+        "revision" : "1864341857f35cf8fafa38fb9426bfa021323c8c",
+        "version" : "9.38.0"
       }
     },
     {

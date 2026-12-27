@@ -272,6 +272,26 @@ process. On-disk logs live in the application cache directory and use a 5 MiB ac
 five rotated files. Every export creates a unique directory at the chosen location containing raw
 JSON Lines records and a structured summary, without overwriting previous exports.
 
+## Sentry diagnostics
+
+The app starts Sentry before creating its AppKit delegate. **Settings → About → Privacy**
+controls reporting immediately and persists the choice across launches. Debug and Release builds
+use the public client DSN for `balconyjh/rei-macos` defined in `Sources/ReiLogging/SentryReporting.swift`.
+
+Handled reports use fixed event names, operation and category labels, an allowlisted error domain,
+and protocol and transport labels for connection failures. Repeated failures of the same kind
+and protocol are limited to one per minute. Sentry logs carry the failure category. Crash reports
+keep exception categories, instruction addresses, and binary identifiers for symbolication.
+Rei strips exception text, local paths, user context, request data, breadcrumbs, and attachments.
+The raw traffic inspector and exported log files stay local. The default Sentry project enables
+**Prevent Storing of IP Addresses** and removes inferred geographic data with the advanced
+scrubbing rule `[Remove] [Anything] from [$user.geo.**]`. Configure both settings if you switch
+projects. [Sentry server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/#geographic-information)
+
+The only performance traces are `workspace.open` and `session.start`. Debug builds sample all of them
+in `development`. Release builds sample 10% in `production`. Sentry derives the release from the app
+bundle version and build number.
+
 ## Releases
 
 [GitHub Releases](https://github.com/Kiyorae/rei/releases) provide arm64 ZIP and
