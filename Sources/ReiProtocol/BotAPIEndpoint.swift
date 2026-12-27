@@ -12,6 +12,8 @@ public protocol BotAPIEndpoint: ProtocolImplementation {
     func closed(_ id: String) async
     func deliver(_ event: OutboundFrame, to socket: HTTPWebSocketConnection) async throws
     func deliverCallback(_ event: OutboundFrame) async throws
+    /// Whether an error from a gateway callback should be reported as an internal failure.
+    func shouldReportGatewayFailure(_ error: any Error) -> Bool
 }
 
 extension BotAPIEndpoint {
@@ -24,4 +26,6 @@ extension BotAPIEndpoint {
     }
 
     public func envelope(for reply: ProtocolReply, echo: JSONValue?) -> JSONValue { reply.data }
+
+    public func shouldReportGatewayFailure(_ error: any Error) -> Bool { true }
 }

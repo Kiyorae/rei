@@ -66,13 +66,17 @@ public enum RoundTripTimeState: Sendable, Equatable {
     case unsupported
 }
 
-/// A transport-level failure that does not end the session.
+/// A protocol-side failure that does not end the session.
 ///
-/// This is separate from ``TrafficEntry`` because traffic entries contain protocol
-/// payloads. A WebHook delivery failure is operational state, not another wire
-/// frame, and a later delivery may still succeed without restarting the API server.
+/// Diagnostics are typed and carry no payloads or metadata. This is separate from
+/// ``TrafficEntry`` because traffic entries contain protocol payloads, while these
+/// failures are operational state that does not restart the session.
 public enum SessionDiagnostic: Sendable, Hashable {
     case outboundEventDeliveryFailed
+    case requestFailed
+    case responseEncodingFailed
+    case socketDeliveryFailed
+    case gatewayFailed
 }
 
 /// Why a protocol session could not be started.
@@ -278,10 +282,21 @@ public actor ProtocolSession {
         }
     }
 
-    private func report(_ diagnostic: SessionDiagnostic) {
+    private func report(_ diagnostic: SessionDiagnostic, generation: UInt64) {
+        guard !Task.isCancelled, generation == transportGeneration else { return }
         for continuation in diagnosticSubscribers.values {
             continuation.yield(diagnostic)
         }
+    }
+
+    private func reportGatewayFailure(
+        _ error: any Error,
+        endpoint: any BotAPIEndpoint,
+        generation: UInt64
+    ) {
+        guard !isCancellationError(error), !(error is PlatformError), endpoint.shouldReportGatewayFailure(error)
+        else { return }
+        report(.gatewayFailed, generation: generation)
     }
 
     // MARK: - Lifecycle
@@ -320,6 +335,9 @@ public actor ProtocolSession {
                     guard let self, await transportGeneration == generation else { return .empty(status: 503) }
                     if request.path.hasPrefix("/assets/") { return await handleResource(request) }
                     let response = await endpoint.response(to: request)
+                    if (500..<600).contains(response.status), response.status != 501 {
+                        await report(.requestFailed, generation: generation)
+                    }
                     var route = request.path.split(separator: "/").map(String.init)
                     if route.count >= 5, route.starts(with: ["api", "v10"]),
                         ["interactions", "webhooks"].contains(route[2])
@@ -595,8 +613,8 @@ public actor ProtocolSession {
         }
         webhookClients = webhooks
         try await startHTTPService(generation: generation, upgrade: upgradeHandler) { [weak self] request in
-            guard let self else { return .empty(status: 503) }
-            return await handle(request: request)
+            guard let self, await transportGeneration == generation else { return .empty(status: 503) }
+            return await handle(request: request, generation: generation)
         }
     }
 
@@ -652,7 +670,7 @@ public actor ProtocolSession {
     }
 
     /// Routes one HTTP request.
-    private func handle(request: HTTPRequest) async -> HTTPResponse {
+    private func handle(request: HTTPRequest, generation: UInt64) async -> HTTPResponse {
         if request.path.hasPrefix("/assets/") { return await handleResource(request) }
         guard isAuthorized(request) else {
             return .json(Self.errorBody(retcode: -403, message: "Access Token validation failed"), status: 401)
@@ -695,10 +713,15 @@ public actor ProtocolSession {
         log(TrafficEntry(direction: .inboundCall, summary: name, payload: parameters))
 
         let reply = await implementation.handle(call: ProtocolCall(name: name, parameters: parameters))
+        guard generation == transportGeneration else { return .empty(status: 503) }
+        if reply.isInternalFailure {
+            report(.requestFailed, generation: generation)
+        }
         let body = implementation.envelope(for: reply, echo: nil)
         log(TrafficEntry(direction: .reply, summary: "\(name) → \(reply.retcode)", payload: body))
 
         guard let data = try? body.encoded() else {
+            report(.responseEncodingFailed, generation: generation)
             return .json(Self.errorBody(retcode: -500, message: "Failed to serialize response"), status: 500)
         }
         return .json(data, status: reply.httpStatus)
@@ -786,6 +809,9 @@ public actor ProtocolSession {
                     try await endpoint?.received(frame, on: connection)
                 }
             } catch {
+                if let endpoint {
+                    await self?.reportGatewayFailure(error, endpoint: endpoint, generation: generation)
+                }
                 connection.close()
             }
             await endpoint?.closed(connection.id)
@@ -889,9 +915,11 @@ public actor ProtocolSession {
         let reply = await implementation.handle(
             call: ProtocolCall(name: action, parameters: parameters, echo: echo)
         )
-        guard generation == transportGeneration,
-            connections[connection.id] === connection
-        else { return }
+        guard generation == transportGeneration else { return }
+        if reply.isInternalFailure {
+            report(.requestFailed, generation: generation)
+        }
+        guard connections[connection.id] === connection else { return }
         // The transport owns correlation: the implementation never sees `echo`, and the
         // envelope closure splices it back on.
         let response = implementation.envelope(for: reply, echo: echo)
@@ -1071,14 +1099,21 @@ public actor ProtocolSession {
             }
             for connection in eventTargets {
                 if let endpoint {
-                    do { try await endpoint.deliver(frame, to: connection) } catch { connection.close() }
+                    do {
+                        try await endpoint.deliver(frame, to: connection)
+                    } catch {
+                        reportGatewayFailure(error, endpoint: endpoint, generation: generation)
+                        connection.close()
+                    }
                 } else {
                     await send(frame, to: connection, generation: generation, logging: false)
                 }
             }
             if let endpoint, generation == transportGeneration {
                 do { try await endpoint.deliverCallback(frame) } catch {
-                    if generation == transportGeneration { report(.outboundEventDeliveryFailed) }
+                    if !isCancellationError(error) {
+                        report(.outboundEventDeliveryFailed, generation: generation)
+                    }
                 }
             }
             if webhookTargets.count == 1, let webhookTarget = webhookTargets.first {
@@ -1107,7 +1142,10 @@ public actor ProtocolSession {
             pendingConnections[connection.id] === connection
                 || connections[connection.id] === connection
         else { return false }
-        guard let text = try? frame.payload.jsonText() else { return false }
+        guard let text = try? frame.payload.jsonText() else {
+            report(.responseEncodingFailed, generation: generation)
+            return false
+        }
         if logging {
             log(
                 TrafficEntry(
@@ -1121,6 +1159,9 @@ public actor ProtocolSession {
             try await connection.send(.text(text))
             return generation == transportGeneration
         } catch {
+            if !isCancellationError(error) {
+                report(.socketDeliveryFailed, generation: generation)
+            }
             release(connection.id, generation: generation)
             return false
         }
@@ -1137,7 +1178,10 @@ public actor ProtocolSession {
         guard generation == transportGeneration,
             eventConnections[connection.id] === connection
         else { return false }
-        guard let text = try? frame.payload.jsonText() else { return false }
+        guard let text = try? frame.payload.jsonText() else {
+            report(.responseEncodingFailed, generation: generation)
+            return false
+        }
         if logging {
             log(
                 TrafficEntry(
@@ -1151,6 +1195,9 @@ public actor ProtocolSession {
             try await connection.send(.text(text))
             return generation == transportGeneration
         } catch {
+            if !isCancellationError(error) {
+                report(.socketDeliveryFailed, generation: generation)
+            }
             releaseEventConnection(connection.id, generation: generation)
             connection.close()
             return false
@@ -1169,9 +1216,12 @@ public actor ProtocolSession {
     ) async -> Bool {
         guard generation == transportGeneration,
             settings.transport == .milkyService,
-            !webhookClients.isEmpty,
-            let data = try? frame.payload.encoded()
+            !webhookClients.isEmpty
         else { return false }
+        guard let data = try? frame.payload.encoded() else {
+            report(.outboundEventDeliveryFailed, generation: generation)
+            return false
+        }
         if logging {
             log(
                 TrafficEntry(
@@ -1184,11 +1234,9 @@ public actor ProtocolSession {
         do {
             try await client.post(data)
             return generation == transportGeneration
-        } catch is CancellationError {
-            return false
         } catch {
-            guard generation == transportGeneration else { return false }
-            report(.outboundEventDeliveryFailed)
+            guard generation == transportGeneration, !isCancellationError(error) else { return false }
+            report(.outboundEventDeliveryFailed, generation: generation)
             return false
         }
     }

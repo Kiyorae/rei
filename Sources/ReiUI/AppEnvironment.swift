@@ -856,6 +856,8 @@ public final class AppEnvironment {
             settings: connectionSettings
         )
         self.session = session
+        let diagnostics = await session.diagnostics()
+        guard isCurrent(session, generation: generation) else { return false }
 
         sessionObservationTasks = [
             Task { [weak self] in
@@ -886,13 +888,21 @@ public final class AppEnvironment {
                 }
             },
             Task { [weak self] in
-                for await diagnostic in await session.diagnostics() {
+                for await diagnostic in diagnostics {
                     guard let self,
                         isCurrent(session, generation: generation)
                     else { return }
                     switch diagnostic {
                     case .outboundEventDeliveryFailed:
                         appLog.record(.sessionEventDeliveryFailed)
+                    case .requestFailed:
+                        appLog.record(.protocolFailure(.requestFailed))
+                    case .responseEncodingFailed:
+                        appLog.record(.protocolFailure(.responseEncodingFailed))
+                    case .socketDeliveryFailed:
+                        appLog.record(.protocolFailure(.socketDeliveryFailed))
+                    case .gatewayFailed:
+                        appLog.record(.protocolFailure(.gatewayFailed))
                     }
                 }
             },

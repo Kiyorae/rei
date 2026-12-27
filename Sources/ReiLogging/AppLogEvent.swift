@@ -87,6 +87,13 @@ public enum AppLogConnectionRejection: String, CaseIterable, Codable, Sendable {
     case missingBotAccount
 }
 
+public enum AppLogProtocolFailure: String, Sendable {
+    case requestFailed
+    case responseEncodingFailed
+    case socketDeliveryFailed
+    case gatewayFailed
+}
+
 /// A privacy-safe description of a failure.
 ///
 /// Error descriptions and user-info values are intentionally not retained. An
@@ -167,6 +174,7 @@ public enum AppLogEvent: Hashable, Sendable {
     case sessionFailed
     case sessionStartFailed(AppLogFailure)
     case sessionEventDeliveryFailed
+    case protocolFailure(AppLogProtocolFailure)
 
     public var identifier: String {
         switch self {
@@ -204,6 +212,8 @@ public enum AppLogEvent: Hashable, Sendable {
             "session.startFailed"
         case .sessionEventDeliveryFailed:
             "session.eventDeliveryFailed"
+        case .protocolFailure(let failure):
+            "session.\(failure.rawValue)"
         }
     }
 
@@ -219,7 +229,7 @@ public enum AppLogEvent: Hashable, Sendable {
         case .sessionEventDeliveryFailed:
             .warning
         case .environmentLoadFailed, .storeObservationFailed, .sessionFailed,
-            .sessionStartFailed, .operationReturnedError:
+            .sessionStartFailed, .operationReturnedError, .protocolFailure:
             .error
         }
     }
@@ -234,7 +244,7 @@ public enum AppLogEvent: Hashable, Sendable {
             .application
         case .connectionRequested, .connectionRejected, .sessionListening,
             .sessionReady, .sessionConnecting, .sessionConnected, .sessionStopped, .sessionFailed,
-            .sessionStartFailed, .sessionEventDeliveryFailed:
+            .sessionStartFailed, .sessionEventDeliveryFailed, .protocolFailure:
             .connection
         }
     }
@@ -263,7 +273,7 @@ public enum AppLogEvent: Hashable, Sendable {
             AppLogFields(port: port)
         case .applicationStarted, .environmentLoaded, .sessionConnecting,
             .sessionConnected, .sessionStopped, .sessionFailed,
-            .sessionEventDeliveryFailed:
+            .sessionEventDeliveryFailed, .protocolFailure:
             AppLogFields()
         }
     }
