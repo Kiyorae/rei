@@ -11,7 +11,7 @@ Test chatbots locally on macOS without real accounts. Simulate QQ via OneBot V11
 Milky, or the QQ Official Bot API. Rei also supports Discord and Feishu. Switch between users
 and inspect the events your bot receives.
 
-[Download for macOS 26+](https://github.com/Kiyorae/rei/releases) · [Connect NoneBot](docs/nonebot.md) · [Build from source](docs/development.md)
+[Download for Apple silicon · macOS 26+](https://github.com/Kiyorae/rei/releases) · [Connect NoneBot](docs/nonebot.md) · [Build from source](docs/development.md)
 
 <p align="center">
   <a href="docs/screenshots/chat.png"><img src="docs/screenshots/chat.png" width="49%" alt="Group conversation with a pinned chat, message previews, and the floating composer"></a>

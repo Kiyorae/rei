@@ -6,7 +6,6 @@ cd "$root"
 mkdir -p .build
 scratch=$(mktemp -d "$root/.build/cache-check.XXXXXX")
 threshold=${CACHE_HIT_MINIMUM:-99}
-architectures=${CACHE_ARCHS:-$(uname -m)}
 configuration=${CACHE_CONFIGURATION:-Debug}
 invalidation_check=${CACHE_INVALIDATION_CHECK:-1}
 edit_hit_minimum=80
@@ -31,7 +30,7 @@ case "${CACHE_PRODUCT:-app}" in
         ;;
     tests)
         action=(--package-tests build-for-testing)
-        destination="platform=macOS,arch=$(uname -m)"
+        destination="platform=macOS,arch=arm64"
         product="Build/Products/$configuration/ReiTests.xctest"
         edit_file=Tests/ReiTests/PlatformServiceTests.swift
         edit_literal='Expected a message event'
@@ -75,11 +74,11 @@ build_tree() {
     PROJECT="$tree/Rei.xcodeproj" REI_CAS_PATH="$scratch/cas" DERIVED_DATA_PATH="$tree/.build/xcode" \
         "$tree/script/xcode.sh" "${action[@]}" -configuration "$configuration" \
         -destination "$destination" \
-        ARCHS="$architectures" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
+        ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
         > "$log" 2>&1 || { tail -40 "$log" >&2; exit 1; }
 }
 
-BUILD_ARCHS="$architectures" ./script/build_media_tools.sh
+./script/build_media_tools.sh
 ditto .build/media-dependencies/bundle "$scratch/media"
 git ls-files --cached --others --exclude-standard -z | while IFS= read -r -d '' path; do
     if [[ -e "$path" || -L "$path" ]]; then printf '%s\0' "$path"; fi

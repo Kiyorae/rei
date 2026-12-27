@@ -86,7 +86,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
         run: make show-settings
 
-      - name: Build Universal 2 release configuration
+      - name: Build arm64 release configuration
         run: |
           set -o pipefail
           make build DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData" 2>&1 | tee "$BUILD_LOG"
@@ -96,8 +96,8 @@ jobs:
           set -o pipefail
           make analyze DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData" 2>&1 | tee -a "$BUILD_LOG"
 
-      - name: Verify release architectures
-        run: make verify-universal DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData"
+      - name: Verify release architecture
+        run: make verify-arm64 DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData"
 
       - name: Package developer app
         run: ./script/package-developer.sh "$RUNNER_TEMP/DerivedData/Build/Products/Release/Rei.app" .build/developer

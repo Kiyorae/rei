@@ -12,7 +12,10 @@ endif
 
 BUILD_CONFIGURATION ?= Release
 BUILD_DESTINATION ?= generic/platform=macOS
-BUILD_ARCHS ?= arm64 x86_64
+BUILD_ARCHS ?= arm64
+ifneq ($(BUILD_ARCHS),arm64)
+$(error Rei supports only BUILD_ARCHS=arm64)
+endif
 DERIVED_DATA_PATH ?= $(CURDIR)/.build/xcode
 TEST_FILTER ?=
 
@@ -41,12 +44,12 @@ export CODE_SIGN_STYLE CODE_SIGN_IDENTITY DEVELOPMENT_TEAM CODE_SIGNING_ALLOWED
 export ALLOW_PROVISIONING_UPDATES AUTHENTICATION_KEY_PATH AUTHENTICATION_KEY_ID
 export AUTHENTICATION_KEY_ISSUER_ID
 
-.PHONY: analyze archive build check export format format-check media-tools project-check quality release-build-number release-metadata release-version show-settings test verify-universal verify-xcode
+.PHONY: analyze archive build check export format format-check media-tools project-check quality release-build-number release-metadata release-version show-settings test verify-arm64 verify-xcode
 
 check:
 	$(MAKE) quality
 	$(MAKE) test-cached
-	$(MAKE) build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$$(uname -m)"
+	$(MAKE) build BUILD_CONFIGURATION=Debug
 
 .PHONY: cache-check
 cache-check: verify-xcode
@@ -173,15 +176,13 @@ show-settings: verify-xcode
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)'
 
-test: verify-xcode
-	BUILD_ARCHS="$$(uname -m)" ./script/build_media_tools.sh
+test: media-tools
 	REI_TEST_FFMPEG="$(CURDIR)/.build/media-dependencies/bundle/ffmpeg" swift test -Xswiftc -warnings-as-errors $(if $(TEST_FILTER),--filter "$(TEST_FILTER)")
 
 .PHONY: test-cached
-test-cached: verify-xcode
-	BUILD_ARCHS="$$(uname -m)" ./script/build_media_tools.sh
+test-cached: media-tools
 	./script/xcode.sh --package-tests test -configuration Debug \
-		-destination "platform=macOS,arch=$$(uname -m)" -parallel-testing-enabled NO \
+		-destination "platform=macOS,arch=arm64" -parallel-testing-enabled NO \
 		REI_TEST_WARNINGS_Rei=YES 'SWIFT_TREAT_WARNINGS_AS_ERRORS=$$(REI_TEST_WARNINGS_$$(PROJECT_NAME))' \
 		$(if $(TEST_FILTER),-only-testing:"ReiTests/$(TEST_FILTER)")
 
@@ -192,7 +193,7 @@ media-tools: verify-xcode
 showcase-media: media-tools
 	./script/generate_showcase_media.sh
 
-build: verify-xcode media-tools
+build: media-tools
 	./script/xcode.sh build \
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)' \
@@ -200,20 +201,10 @@ build: verify-xcode media-tools
 		ONLY_ACTIVE_ARCH=NO \
 		CODE_SIGNING_ALLOWED=NO
 
-verify-universal:
-	@set -e; \
-	executable="$${APP_PATH}/Contents/MacOS/Rei"; \
-	architectures="$$(lipo -archs "$$executable")"; \
-	for required_architecture in arm64 x86_64; do \
-		case " $$architectures " in \
-			*" $$required_architecture "*) ;; \
-			*) echo "Release executable is missing $$required_architecture: $$architectures" >&2; exit 1 ;; \
-		esac; \
-	done; \
-	printf 'Release architectures: %s\n' "$$architectures"
-	./script/verify_media_tools.sh "$(APP_PATH)/Contents/MacOS/ffmpeg" arm64 x86_64
+verify-arm64:
+	./script/verify-app-architecture.sh "$(APP_PATH)"
 
-analyze: verify-xcode
+analyze: media-tools
 	./script/xcode.sh analyze \
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)' \
@@ -221,7 +212,7 @@ analyze: verify-xcode
 		ONLY_ACTIVE_ARCH=NO \
 		CODE_SIGNING_ALLOWED=NO
 
-archive: verify-xcode media-tools
+archive: media-tools
 	@set -eu; \
 	set -- ./script/xcode.sh clean archive \
 		-configuration "$$BUILD_CONFIGURATION" \
@@ -252,5 +243,5 @@ export: verify-xcode
 	"$$@"
 
 .PHONY: package-developer
-package-developer: build verify-universal
+package-developer: build
 	./script/package-developer.sh "$(APP_PATH)" "$(CURDIR)/.build/developer"

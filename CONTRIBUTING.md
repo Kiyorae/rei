@@ -6,7 +6,7 @@ Contributions are welcome through GitHub issues and pull requests.
 
 Requirements:
 
-- A macOS version supported by the selected Xcode
+- An Apple silicon Mac running a macOS version supported by the selected Xcode
 - Xcode 26.6 or later with the macOS 26 or newer SDK
 - GNU Make, included with Xcode Command Line Tools
 
@@ -16,7 +16,7 @@ Select a compatible full Xcode installation before building. With `xcodes` insta
 Line Tools alone are not sufficient. If only Command Line Tools are selected and exactly one full
 Xcode is installed in Applications, Make uses it without changing `xcode-select`. CI retains the Xcode
 26.6 compatibility checks. The macOS 27 jobs run the native tests, live bot adapters, and cache gate,
-and build Universal 2 releases with the stable Xcode 27.2 SDK.
+and build arm64 releases with the stable Xcode 27.2 SDK.
 
 Run the complete repository gate before opening a pull request:
 
@@ -24,7 +24,7 @@ Run the complete repository gate before opening a pull request:
 ./script/check.sh
 ```
 
-`./script/check.sh` runs `make quality`, `make test-cached`, and a host-architecture Debug
+`./script/check.sh` runs `make quality`, `make test-cached`, and an arm64 Debug
 application build with warnings treated as errors. Individual layers are also available directly:
 
 ```sh
@@ -46,7 +46,7 @@ feedback, glass materials, and Quick Look in the running app with
 
 `make test-cached` runs `ReiTests` through `Configuration/PackageTests.xcworkspace` with the shared
 compilation cache; `make test` runs `swift test` directly. `make build` and `make analyze` exercise
-the Xcode application target as an unsigned Universal 2 Release build, and `make package-developer`
+the Xcode application target as an unsigned arm64 Release build, and `make package-developer`
 writes an ad-hoc signed developer archive under `.build/developer`. None of these local targets
 creates a Developer ID-signed distribution release.
 

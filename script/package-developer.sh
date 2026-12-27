@@ -7,19 +7,14 @@ if [[ $# -ne 2 ]]; then
 fi
 app_path=$1
 output_directory=$2
-repository_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 info_plist="$app_path/Contents/Info.plist"
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$info_plist")
 build_number=$(plutil -extract CFBundleVersion raw -o - "$info_plist")
-executable=$(plutil -extract CFBundleExecutable raw -o - "$info_plist")
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
     echo "Invalid application version or build number." >&2
     exit 65
 fi
-for architecture in arm64 x86_64; do
-    xcrun lipo "$app_path/Contents/MacOS/$executable" -verify_arch "$architecture"
-done
-"$repository_root/script/verify_media_tools.sh" "$app_path/Contents/MacOS/ffmpeg" arm64 x86_64
+"$(dirname "$0")/verify-app-architecture.sh" "$app_path"
 
 artifact="Rei-v${version}-${build_number}-developer.zip"
 mkdir -p "$output_directory"

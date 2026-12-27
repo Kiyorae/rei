@@ -1,11 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-binary=${1:?Usage: verify_media_tools.sh /path/to/ffmpeg [arm64 x86_64]}
-shift
+binary=${1:?Usage: verify_media_tools.sh /path/to/ffmpeg}
 if [ ! -x "$binary" ]; then echo "Missing bundled FFmpeg executable: $binary" >&2; exit 1; fi
 
-for architecture in "$@"; do xcrun lipo "$binary" -verify_arch "$architecture"; done
+if [[ "$(xcrun lipo -archs "$binary")" != arm64 ]]; then
+    echo "Expected an arm64-only FFmpeg executable: $binary" >&2
+    exit 1
+fi
 dependencies=$(xcrun otool -L "$binary" | awk '/compatibility version/ {print $1}')
 while IFS= read -r dependency; do
     case "$dependency" in

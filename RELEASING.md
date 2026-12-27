@@ -6,8 +6,8 @@ pipeline does not produce a Mac App Store build.
 
 ## Developer Packaging
 
-The CI Release Build job also uploads a `Rei-developer-<commit>` Actions artifact containing a
-Universal 2 application ZIP and `SHA256SUMS`, retained for 14 days. This channel runs on pushes,
+The CI Release Build job also uploads a `Rei-developer-<commit>` Actions artifact containing an
+arm64 application ZIP and `SHA256SUMS`, retained for 14 days. This channel runs on pushes,
 pull requests, and manual CI dispatches without release-environment secrets. Download it from the
 run's Artifacts section while signed in to GitHub. The packaged app and FFmpeg use ad-hoc signatures;
 there is no Developer ID identity or Apple notarization. The protected Release workflow continues
@@ -19,7 +19,7 @@ To build and package locally:
 make package-developer
 ```
 
-The target builds and verifies both architectures, then writes to `.build/developer`. Packaging
+The target builds and verifies the arm64 architecture, then writes to `.build/developer`. Packaging
 signs a temporary copy and leaves the build product unchanged. Existing output files are rejected;
 move previous artifacts elsewhere before packaging again. To package an already built app into a
 fresh directory, use `./script/package-developer.sh <app-path> <output-directory>`.
@@ -53,7 +53,7 @@ deletions. Tag creation must remain available to `github-actions[bot]`; the auto
 permission to move or delete a tag.
 
 Protect `main` with pull requests and require the single `Required Checks` status from `CI`. That
-aggregate job fails unless formatting/project validation, SwiftPM tests, the Universal 2 release
+aggregate job fails unless formatting/project validation, SwiftPM tests, the arm64 release
 build, and the macOS 27 adapter/cache gate all succeed, so the branch rule does not need to track
 each internal job name separately.
 
@@ -94,7 +94,7 @@ administration.
 
 Release packaging selects the stable Xcode 27.2 toolchain on GitHub's `xcode-27` image so distributed
 builds include the macOS 27 UI paths. The deployment target remains macOS 26, and release builds verify
-both architectures. CI also tests the baseline on `macos-26` with Xcode 26.6.
+the arm64 architecture. CI also tests the baseline on `macos-26` with Xcode 26.6.
 The repository gate accepts Xcode 26.6 or newer when it provides a macOS 26 or newer SDK, so local
 Xcode 27 compatibility testing does not require a metadata change. `.xcode-version` is the
 recommended local selection, not an equality constraint. GitHub runner images still change over
@@ -109,7 +109,7 @@ time; use a controlled self-hosted runner if release reproduction requires a ful
 4. `Auto Tag` creates an immutable annotated `vMAJOR.MINOR.PATCH` tag when that version has not been
    tagged before.
 5. The `Release` workflow validates the tag against current `main`, waits for any configured
-   `release` environment approval, then builds a Universal 2 archive.
+   `release` environment approval, then builds an arm64 archive.
 6. The workflow exports with a Developer ID Application identity, submits the app and disk image to
    Apple's notary service, staples both tickets, validates Gatekeeper policy, and publishes the
    GitHub Release.
@@ -128,8 +128,8 @@ The build also prepares pkgconf from pinned source. Xcode's Copy Files phase emb
 with `CodeSignOnCopy` applying the distribution signing identity.
 
 ```sh
-make media-tools BUILD_ARCHS="arm64 x86_64"
-./script/verify_media_tools.sh .build/media-dependencies/bundle/ffmpeg arm64 x86_64
+make media-tools
+./script/verify_media_tools.sh .build/media-dependencies/bundle/ffmpeg
 ```
 
 Building requires full Xcode and the system make, curl, and tar tools. It does not use Homebrew
@@ -142,12 +142,12 @@ script, Xcode/SDK, deployment target, and architecture combination. `MEDIA_BUILD
 FFmpeg uses an LGPL 3.0 configuration with `--enable-version3` for Apache 2.0-licensed OpenCORE
 AMR; GPL and nonfree components are disabled. H.264 output uses system VideoToolbox. The bundle's
 `Contents/Resources/MediaTools` directory contains the corresponding source archives, licenses,
-checksum manifest, build script, and per-architecture configuration logs, distributed in both ZIP
-and DMG artifacts. Verification checks architectures, encoders, licenses, and `otool -L` output;
+checksum manifest, build script, and arm64 configuration logs, distributed in both ZIP
+and DMG artifacts. Verification checks the architecture, encoders, licenses, and `otool -L` output;
 non-system dynamic library dependencies fail packaging. The separately compiled SILK SDK's license
 and provenance notice are included in `Contents/Resources/SILK`.
 
-`make test` and `make test-cached` build for the host architecture and supply that executable to
+`make test` and `make test-cached` build for arm64 and supply that executable to
 conversion integration tests through `REI_TEST_FFMPEG`. Protocol tests must not implicitly use
 another FFmpeg from `/opt/homebrew/bin` or `PATH`.
 

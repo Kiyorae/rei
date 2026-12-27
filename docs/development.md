@@ -30,7 +30,7 @@ the animated GIF, sound, and video using ImageIO and the bundled FFmpeg build.
 
 ### Prerequisites
 
-- macOS 26 or later to run Rei. For development, use a macOS version supported by your selected Xcode.
+- An Apple silicon Mac with macOS 26 or later to run Rei. For development, use a macOS version supported by your selected Xcode.
 - A full installation of Xcode 26.6 or newer with the macOS 26 or newer SDK. Command Line Tools alone do not
   include the complete SDK and Swift compiler plugins required by this project.
 - Optionally, install `xcodes` to select the repository's recommended stable Xcode version.
@@ -78,7 +78,7 @@ tests used by the application, so `swift run` does not produce a runnable Rei ap
 
 ### Build and Run from the Command Line
 
-Build and launch a Debug app for the host architecture, then verify that its process started:
+Build and launch a Debug app for arm64, then verify that its process started:
 
 ```sh
 ./script/build_and_run.sh --verify
@@ -91,11 +91,11 @@ and launches `.build/xcode/Build/Products/Debug/Rei.app`. Use `--debug` to launc
 To build without launching, use the repository targets:
 
 ```sh
-make build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$(uname -m)"
+make build BUILD_CONFIGURATION=Debug
 make build
 ```
 
-The second command produces an unsigned Universal 2 Release app at
+The second command produces an unsigned arm64 Release app at
 `.build/xcode/Build/Products/Release/Rei.app`. Both commands prepare the required media tools and
 use the shared Xcode scheme. Local builds do not require an Apple Developer account. Distribution
 builds use the protected release workflow; see [RELEASING.md](../RELEASING.md) for signing,
@@ -125,8 +125,8 @@ architecture, compiler flags, dependency pins, and sources. Changed inputs legit
 The check then edits one fixed source literal in a third worktree. It requires a warm rebuild to
 retain at least 80% cache hits, to record at least one miss, and to contain the edited literal in
 the product's Mach-O binary. Set `CACHE_INVALIDATION_CHECK=0` to skip that pass.
-To measure the Universal 2 release configuration instead of native Debug, run
-`CACHE_CONFIGURATION=Release CACHE_ARCHS="arm64 x86_64" make cache-check`.
+To measure the arm64 Release configuration, run
+`CACHE_CONFIGURATION=Release make cache-check`.
 Use `CACHE_PRODUCT=tests make cache-check` to include the package's test bundle in the measurement.
 
 App Sandbox is currently disabled because protocol clients may provide arbitrary local absolute
@@ -151,7 +151,7 @@ The script invokes `make check`, which runs:
    OneBot, and Milky.
 2. `make test-cached` — runs the package test suite through Xcode's shared compilation cache with
    warnings treated as errors.
-3. `make build BUILD_CONFIGURATION=Debug BUILD_ARCHS="$(uname -m)"` — builds the host-architecture
+3. `make build BUILD_CONFIGURATION=Debug` — builds the arm64
    Debug `.app` bundle with warnings treated as errors.
 
 It stops at the first failure. Individual validation targets can also be run directly:
@@ -184,7 +184,7 @@ make test
 The test suite lives in SwiftPM (`Tests/ReiTests`) to preserve white-box access to package
 internals. `make test-cached` runs `ReiTests` through `Configuration/PackageTests.xcworkspace` so
 test builds share Xcode's compilation cache across worktrees; `make test` runs `swift test`
-directly. Both targets prepare the host-architecture media tools first, supply `REI_TEST_FFMPEG` to
+directly. Both targets prepare the arm64 media tools first, supply `REI_TEST_FFMPEG` to
 conversion tests, treat warnings as errors, and accept `TEST_FILTER=<SuiteOrTest>` to run a subset
 without producing an `.app` bundle. Ensure that `xcode-select` or `DEVELOPER_DIR` points to a full
 Xcode installation before running them.
@@ -274,7 +274,7 @@ JSON Lines records and a structured summary, without overwriting previous export
 
 ## Releases
 
-[GitHub Releases](https://github.com/Kiyorae/rei/releases) provide Universal 2 ZIP and
+[GitHub Releases](https://github.com/Kiyorae/rei/releases) provide arm64 ZIP and
 DMG downloads for macOS 26 or later. Published application bundles are signed with Developer ID,
 notarized by Apple, stapled for offline Gatekeeper verification, and accompanied by SHA-256
 checksums and GitHub build provenance. See [RELEASING.md](../RELEASING.md) for the complete trust and
@@ -284,7 +284,7 @@ recovery model.
 
 [CI runs](https://github.com/Kiyorae/rei/actions/workflows/ci.yml) provide a
 `Rei-developer-<commit>` artifact after the Release Build job succeeds, including manual runs.
-These Universal 2 builds require no Apple signing credentials and are retained for 14 days.
+These arm64 builds require no Apple signing credentials and are retained for 14 days.
 They use ad-hoc signatures for local execution, with no Developer ID signature or notarization.
 
 Download and extract the Actions artifact, verify the enclosed ZIP with `shasum -a 256 -c
