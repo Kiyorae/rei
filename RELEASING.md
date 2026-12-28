@@ -100,7 +100,8 @@ administration.
 
 Release packaging selects the stable Xcode 27.2 toolchain on GitHub's `xcode-27` image so distributed
 builds include the macOS 27 UI paths. The deployment target remains macOS 26, and release builds verify
-the arm64 architecture. CI also tests the baseline on `macos-26` with Xcode 26.6.
+the arm64 architecture. CI runs compilation, quality, static analysis, and cache checks on
+`ubuntu-24.04-arm` via headless Xcode 27.3 and runs full runtime and adapter tests on `xcode-27`.
 The repository gate accepts Xcode 26.6 or newer when it provides a macOS 26 or newer SDK, so local
 Xcode 27 compatibility testing does not require a metadata change. `.xcode-version` is the
 recommended local selection, not an equality constraint. GitHub runner images still change over

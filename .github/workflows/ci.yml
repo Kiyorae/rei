@@ -21,65 +21,76 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  linux-checks:
     name: ${{ matrix.name }} / arm64
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: Quality, task: quality, runner: macos-26, xcode: '26.6'}
-          - {name: SwiftPM Tests, task: test, runner: macos-26, xcode: '26.6'}
-          - {name: Adapter Tests, task: test-cached, runner: xcode-27, xcode: '27.2'}
-          - {name: Cross-Worktree Cache, task: cache-check, runner: xcode-27, xcode: '27.2'}
-          - {name: Static Analysis, task: analyze, runner: xcode-27, xcode: '27.2'}
-          - {name: Release Build, task: build, runner: xcode-27, xcode: '27.2'}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+          - {name: Quality, task: quality}
+          - {name: SwiftPM Build, task: build-tests}
+          - {name: Cross-Worktree Cache, task: cache-check}
+          - {name: Static Analysis, task: analyze}
+          - {name: Release Build, task: build}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       TASK: ${{ matrix.task }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/macos-cache
+      - uses: ./.github/actions/linux-xcode-cache
         with:
           task: ${{ matrix.task }}
 
-      - name: Show runner context
-        if: matrix.task == 'quality'
-        run: |
-          echo "Runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
-          echo "Image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
-          xcodebuild -version
-          xcrun --sdk macosx --show-sdk-version
-          swift --version
-          xcrun swift-format --version
-
-      - name: Show build settings
-        if: matrix.task == 'build' && github.event_name == 'workflow_dispatch' && inputs.debug_enabled
-        run: make show-settings
-
-      - name: Cache Python adapter downloads
-        if: matrix.task == 'test-cached'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Run ${{ matrix.name }} on headless Xcode (iDroid)
+        id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@0e217dab9b4aa8656b2f12c4d65c9d89686805cb # v1.3.0
         with:
-          path: ~/Library/Caches/pip
-          key: pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Tests/Interop/requirements.txt') }}
+          prepare-swiftpm: "true"
+          toolchain-extras-asset: ""
+          timeout: "2100"
+          command: |
+            set -euo pipefail
+            mkdir -p /work/workspace/.build
+            git config --global --add safe.directory '*'
+            export REI_SOURCE_PACKAGES_DIR=/work/SourcePackages
+            export REI_ALLOW_UNSIGNED_MEDIA_TOOLS=1
+            export REI_CAS_PATH=/work/workspace/.build/cas
+            if [ "${{ matrix.task }}" = "quality" ]; then
+              xcodebuild -version
+              xcrun --sdk macosx --show-sdk-version
+              swift --version
+              xcrun swift-format --version
+            fi
+            if [ "${{ matrix.task }}" = "build" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.debug_enabled }}" = "true" ]; then
+              make show-settings
+            fi
+            if [ "${{ matrix.task }}" = "build" ]; then
+              make build verify-arm64 2>&1 | tee /work/workspace/.build/${{ matrix.task }}.log
+            else
+              make "${{ matrix.task }}" 2>&1 | tee /work/workspace/.build/${{ matrix.task }}.log
+            fi
 
-      - name: Install bot adapters
-        if: matrix.task == 'test-cached'
+      - name: Unmount guest workspace and restore build ownership
+        if: always()
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
         run: |
-          python3 -m venv .build/interop-env
-          .build/interop-env/bin/python -m pip install -r Tests/Interop/requirements.txt
-          echo "REI_INTEROP_PYTHON=$PWD/.build/interop-env/bin/python" >> "$GITHUB_ENV"
+          if [ -n "$CLEANUP" ] && [ -f "$CLEANUP" ]; then
+            bash "$CLEANUP"
+          fi
+          if [ -d .build ]; then
+            sudo chown -R "$(id -u):$(id -g)" .build
+          fi
 
-      - name: Run ${{ matrix.name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          make "$TASK" 2>&1 | tee "$RUNNER_TEMP/$TASK.log"
+      - name: Provision Linux Mach-O signing tools
+        if: matrix.task == 'build'
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@0e217dab9b4aa8656b2f12c4d65c9d89686805cb # v1.3.0
+        with:
+          skip-sdk: "true"
 
       - name: Package developer app
         if: matrix.task == 'build'
@@ -100,23 +111,69 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.task }}-log
-          path: ${{ runner.temp }}/${{ matrix.task }}.log
+          path: .build/${{ matrix.task }}.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  macos-tests:
+    name: Tests / arm64
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      TASK: test-cached
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/macos-cache
+        with:
+          task: test-cached
+
+      - name: Cache Python adapter downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Tests/Interop/requirements.txt') }}
+
+      - name: Install bot adapters
+        run: |
+          python3 -m venv .build/interop-env
+          .build/interop-env/bin/python -m pip install -r Tests/Interop/requirements.txt
+          echo "REI_INTEROP_PYTHON=$PWD/.build/interop-env/bin/python" >> "$GITHUB_ENV"
+
+      - name: Run Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          make test-cached 2>&1 | tee "$RUNNER_TEMP/test-cached.log"
+
+      - name: Upload task log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cached-log
+          path: ${{ runner.temp }}/test-cached.log
           if-no-files-found: warn
           retention-days: 14
 
   result:
     name: Required Checks
     if: always()
-    needs: checks
+    needs:
+      - linux-checks
+      - macos-tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require every matrix task
+      - name: Require every CI job
         env:
-          RESULT: ${{ needs.checks.result }}
+          LINUX_RESULT: ${{ needs.linux-checks.result }}
+          MACOS_RESULT: ${{ needs.macos-tests.result }}
         run: |
-          if [[ "$RESULT" != success ]]; then
-            echo "::error::At least one required CI task did not succeed."
+          if [[ "$LINUX_RESULT" != success || "$MACOS_RESULT" != success ]]; then
+            echo "::error::At least one required CI task did not succeed (linux=$LINUX_RESULT, macos=$MACOS_RESULT)."
             exit 1
           fi

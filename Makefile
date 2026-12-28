@@ -44,7 +44,7 @@ export CODE_SIGN_STYLE CODE_SIGN_IDENTITY DEVELOPMENT_TEAM CODE_SIGNING_ALLOWED
 export ALLOW_PROVISIONING_UPDATES AUTHENTICATION_KEY_PATH AUTHENTICATION_KEY_ID
 export AUTHENTICATION_KEY_ISSUER_ID
 
-.PHONY: analyze archive build check export format format-check media-tools project-check quality release-build-number release-metadata release-version show-settings test verify-arm64 verify-xcode
+.PHONY: analyze archive build build-tests check export format format-check media-tools project-check quality release-build-number release-metadata release-version show-settings test verify-arm64 verify-xcode
 
 check:
 	$(MAKE) quality
@@ -175,6 +175,9 @@ show-settings: verify-xcode
 	./script/xcode.sh -showBuildSettings \
 		-configuration "$(BUILD_CONFIGURATION)" \
 		-destination '$(BUILD_DESTINATION)'
+
+build-tests: verify-xcode
+	swift build --build-tests -Xswiftc -warnings-as-errors
 
 test: media-tools
 	REI_TEST_FFMPEG="$(CURDIR)/.build/media-dependencies/bundle/ffmpeg" swift test -Xswiftc -warnings-as-errors $(if $(TEST_FILTER),--filter "$(TEST_FILTER)")

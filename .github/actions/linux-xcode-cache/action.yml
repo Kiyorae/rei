@@ -1,0 +1,30 @@
+name: Cache Linux Xcode build inputs
+description: Reuse verified media tools and Xcode compilation results on ubuntu-24.04-arm runners.
+inputs:
+  task:
+    description: Make target or CI task
+    required: true
+  toolchain_tag:
+    description: Pinned iDroid Xcode toolchain release tag
+    required: false
+    default: toolchain-xcode-27.3
+runs:
+  using: composite
+  steps:
+    - name: Cache the FFmpeg bundle and completion marker
+      if: inputs.task != 'quality' && inputs.task != 'build-tests'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .build/media-dependencies/builds/*/bundle
+          .build/media-dependencies/builds/*/complete
+        key: linux-media-${{ inputs.toolchain_tag }}-${{ hashFiles('script/media-dependencies.lock', 'script/build_media_tools.sh', 'script/verify_media_tools.sh') }}
+
+    - name: Cache Xcode compilation results
+      if: inputs.task == 'build' || inputs.task == 'analyze' || inputs.task == 'debug'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .build/cas
+        key: linux-cas-${{ inputs.toolchain_tag }}-${{ inputs.task }}-${{ hashFiles('Configuration/CompilationCache.xcconfig', 'Package.resolved') }}-${{ github.sha }}
+        restore-keys: |
+          linux-cas-${{ inputs.toolchain_tag }}-${{ inputs.task }}-${{ hashFiles('Configuration/CompilationCache.xcconfig', 'Package.resolved') }}-

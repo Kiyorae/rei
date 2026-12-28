@@ -35,6 +35,12 @@ else
     set -- -project "${PROJECT:-$root/Rei.xcodeproj}" -scheme "${SCHEME:-Rei App}" "$@"
 fi
 
+if [ -n "${REI_SOURCE_PACKAGES_DIR:-}" ]; then
+    set -- -clonedSourcePackagesDirPath "$REI_SOURCE_PACKAGES_DIR" \
+        -disableAutomaticPackageResolution -skipPackageUpdates \
+        -skipMacroValidation -skipPackagePluginValidation "$@"
+fi
+
 exec xcodebuild -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile \
     -xcconfig "$root/Configuration/CompilationCache.xcconfig" \
     "REI_WORKTREE_ROOT=$root" "REI_DERIVED_DATA=$derived" \

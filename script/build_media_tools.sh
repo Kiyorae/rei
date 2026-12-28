@@ -156,7 +156,13 @@ if [[ ! -f "$build/complete" || ! -x "$build/bundle/ffmpeg" || ! -f "$build/bund
     fi
 
     cp "$ffmpeg_build/ffmpeg" "$build/bundle/ffmpeg"
-    /usr/bin/codesign --force --sign - "$build/bundle/ffmpeg"
+    if ! /usr/bin/codesign --force --sign - "$build/bundle/ffmpeg"; then
+        if [[ "${REI_ALLOW_UNSIGNED_MEDIA_TOOLS:-0}" == 1 ]]; then
+            echo "Skipping Darwin codesign inside headless guest; host packaging signs Mach-O outputs." >&2
+        else
+            exit 1
+        fi
+    fi
 
     while IFS='|' read -r name version archive checksum source_url; do
         case "$name" in ''|\#*) continue ;; esac
@@ -190,5 +196,11 @@ fi
 touch "$build/complete"
 
 mkdir -p "$cache/bundle"
-rsync -a --delete "$build/bundle/" "$cache/bundle/"
+if command -v rsync >/dev/null 2>&1; then
+    rsync -a --delete "$build/bundle/" "$cache/bundle/"
+else
+    rm -rf "$cache/bundle"
+    mkdir -p "$cache/bundle"
+    cp -R "$build/bundle/." "$cache/bundle/"
+fi
 echo "Bundled media tools ready: $cache/bundle/ffmpeg"

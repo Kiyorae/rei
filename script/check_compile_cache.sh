@@ -55,6 +55,16 @@ measure() {
     ' "$1"
 }
 
+copy_tree() {
+    local src=$1 dst=$2
+    if command -v ditto >/dev/null 2>&1 && ditto --noextattr --norsrc "$src" "$dst" 2>/dev/null; then
+        return
+    fi
+    rm -rf "$dst"
+    mkdir -p "$(dirname "$dst")"
+    cp -R "$src" "$dst"
+}
+
 prepare_tree() {
     local tree=$1
     git worktree add --quiet --detach --no-checkout "$tree" HEAD
@@ -64,7 +74,7 @@ prepare_tree() {
         rm -f -- "$tree/$path"
     done
     mkdir -p "$tree/.build/media-dependencies"
-    ditto "$scratch/media" "$tree/.build/media-dependencies/bundle"
+    copy_tree "$scratch/media" "$tree/.build/media-dependencies/bundle"
 }
 
 build_tree() {
@@ -79,7 +89,7 @@ build_tree() {
 }
 
 ./script/build_media_tools.sh
-ditto .build/media-dependencies/bundle "$scratch/media"
+copy_tree .build/media-dependencies/bundle "$scratch/media"
 git ls-files --cached --others --exclude-standard -z | while IFS= read -r -d '' path; do
     if [[ -e "$path" || -L "$path" ]]; then printf '%s\0' "$path"; fi
 done > "$scratch/inputs"
