@@ -1,11 +1,14 @@
 import AppKit
 import ReiCore
+import ReiMCP
 import ReiProtocol
+import Security
 
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private let environment: AppEnvironment
     private let detail: SettingsDetailController
     private let connection: ConnectionPreferencesController
+    private let mcp: MCPPreferencesController
     private let roles: PersonaPreferencesController
     private let initialDemoMode: Bool
     private let onDemoModeChange: ((Bool) -> Void)?
@@ -19,8 +22,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         self.initialDemoMode = isDemoMode
         self.onDemoModeChange = onDemoModeChange
         connection = ConnectionPreferencesController(environment: environment, isDemoMode: isDemoMode)
+        mcp = MCPPreferencesController(environment: environment)
         roles = PersonaPreferencesController(environment: environment)
-        detail = SettingsDetailController(pages: [connection, roles, AboutViewController(environment: environment)])
+        detail = SettingsDetailController(pages: [
+            connection, mcp, roles, AboutViewController(environment: environment),
+        ])
         let initialSize = NSSize(width: 620, height: 720)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
@@ -43,6 +49,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         detail.onSave = { [weak self] in self?.save() }
         detail.onControlsChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
         connection.onVisibilityChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
+        mcp.onVisibilityChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
         select(tab)
         window.setContentSize(initialSize)
         window.center()
@@ -52,7 +59,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func select(_ tab: ReiSettingsTab) {
-        let page: SettingsPage = tab == .connection ? .connection : tab == .roles ? .personas : .about
+        let page: SettingsPage =
+            switch tab {
+            case .connection: .connection
+            case .mcp: .mcp
+            case .roles: .personas
+            case .about: .about
+            }
         show(page)
     }
 
@@ -111,6 +124,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         guard !isSaving else { return }
         do {
             let settings = try connection.validatedSettings()
+            let mcpSettings = try mcp.validatedSettings()
             let protocolChoice = connection.protocolChoice
             let demoMode = connection.isDemoMode
             let activeUser = roles.activeUserID
@@ -123,14 +137,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                     isSaving = false
                     detail.setSaving(false)
                 }
+                let mcpChanged = mcpSettings != environment.mcpSettings
                 environment.settings = settings
+                environment.mcpSettings = mcpSettings
                 environment.selectedProtocol = protocolChoice
                 if let user = activeUser, user != environment.activeUserID { environment.setActiveUser(user) }
                 var changed = true
                 if let user = botUser, user != environment.botUserID {
                     changed = await environment.setBotUser(user)
                 }
-                if changed && environment.saveSettings() {
+                let saved = changed && environment.saveSettings()
+                let mcpApplied: Bool
+                if saved, mcpChanged || (mcpSettings.isEnabled && !environment.mcpServerState.isRunning) {
+                    mcpApplied = await environment.applyMCPSettings()
+                } else {
+                    mcpApplied = true
+                }
+                if saved && mcpApplied {
                     close()
                     if demoMode != initialDemoMode {
                         onDemoModeChange?(demoMode)
@@ -151,11 +174,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 }
 
 private enum SettingsPage: Int, CaseIterable {
-    case connection, personas, about
+    case connection, mcp, personas, about
 
     var title: String {
         switch self {
         case .connection: "Connection"
+        case .mcp: "MCP"
         case .personas: "Personas"
         case .about: "About"
         }
@@ -164,6 +188,7 @@ private enum SettingsPage: Int, CaseIterable {
     var symbol: String {
         switch self {
         case .connection: "network"
+        case .mcp: "server.rack"
         case .personas: "person.2"
         case .about: "info.circle"
         }
@@ -333,7 +358,7 @@ enum SettingsForm {
         let name = label(title)
         name.alignment = .right
         let row = NativeUI.row([name, content], spacing: 10)
-        name.widthAnchor.constraint(equalToConstant: 164).isActive = true
+        name.widthAnchor.constraint(equalToConstant: 148).isActive = true
         return row
     }
 
@@ -355,11 +380,21 @@ enum SettingsForm {
         return row(title, field)
     }
 
-    static func section(_ title: String, _ rows: [NSView]) -> NSView {
-        let separator = NSBox()
-        separator.boxType = .separator
+    static func card(_ rows: [NSView], rowSpacing: CGFloat = 8) -> SettingsCardView {
+        SettingsCardView(rows: rows, horizontalPadding: 14, verticalPadding: 10, rowSpacing: rowSpacing)
+    }
+
+    static func section(_ title: String, _ rows: [NSView], footer: NSView? = nil) -> NSView {
         let heading = label(title, size: 12, weight: .semibold)
-        return group([separator, heading] + rows, spacing: 7)
+        let headingRow = NativeUI.row([heading, NativeUI.spacer()], spacing: 0)
+        headingRow.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
+        var items: [NSView] = [headingRow, card(rows)]
+        if let footer {
+            let footerRow = NativeUI.row([footer, NativeUI.spacer()], spacing: 0)
+            footerRow.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
+            items.append(footerRow)
+        }
+        return group(items, spacing: 6)
     }
 
     static func group(_ rows: [NSView], spacing: CGFloat = 9) -> NSStackView {
@@ -489,10 +524,9 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
         resourceRow = SettingsForm.section("Resources", [SettingsForm.fieldRow("Resource Host", resourceHost)])
         webhookRow = SettingsForm.section(
             "Event WebHooks",
-            [
-                SettingsForm.aligned("URLs", webhooks),
-                SettingsForm.aligned("", SettingsForm.supportingLabel("Enter one URL per line.", size: 11)),
-            ])
+            [SettingsForm.aligned("URLs", webhooks)],
+            footer: SettingsForm.supportingLabel("Enter one URL per line.", size: 11)
+        )
         reconnectRow = NativeUI.column(
             [
                 SettingsForm.aligned("", reconnect),
@@ -508,9 +542,8 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
         let hostPort = SettingsForm.aligned(
             "Host", NativeUI.row([host, SettingsForm.label("Port"), port], spacing: 8))
         let endpointBlock = SettingsForm.aligned("Endpoint", endpoint)
-        let authHintRow = SettingsForm.aligned("", authHint)
         view = SettingsForm.page([
-            SettingsForm.group([
+            SettingsForm.card([
                 SettingsForm.row("Protocol", protocols),
                 SettingsForm.row("Connection Mode", transport),
                 qqRow,
@@ -523,8 +556,10 @@ private final class ConnectionPreferencesController: NSViewController, NSTextFie
                 "Authentication",
                 [
                     SettingsForm.fieldRow("Access Token", token),
-                    appRow, callbackRow, verificationRow, encryptionRow, authHintRow,
-                ]),
+                    appRow, callbackRow, verificationRow, encryptionRow,
+                ],
+                footer: authHint
+            ),
             SettingsForm.section(
                 "Behavior",
                 [
@@ -732,5 +767,385 @@ private final class PersonaPreferencesController: NSViewController {
             control.addItems(withTitles: ["Not Set"] + users.map { $0.displayName + " · " + $0.id })
             control.selectItem(at: users.firstIndex { $0.id == id }.map { $0 + 1 } ?? 0)
         }
+    }
+}
+
+private final class MCPPreferencesController: NSViewController, NSTextFieldDelegate {
+    var onVisibilityChange: (() -> Void)?
+    private let environment: AppEnvironment
+    private var settings: MCPSettings
+    private let enabledSwitch = NSSwitch()
+    private let host = NativeUI.field(MCPSettings.defaultHost)
+    private let port = NativeUI.field(String(MCPSettings.defaultPort))
+    private let token = NSSecureTextField()
+    private let generateTokenButton = ActionButton("Generate", symbol: "key.horizontal") {}
+    private let copyTokenButton = ActionButton("Copy", symbol: "doc.on.doc") {}
+    private let authHint = SettingsForm.supportingLabel("", size: 11)
+    private let statusIcon = NSImageView()
+    private let statusLabel = SettingsForm.label("", size: 12)
+    private let endpointLabel = SettingsForm.supportingLabel("", size: 11)
+    private let copyEndpointButton = ActionButton("Copy", symbol: "doc.on.doc") {}
+    private let snippetLabel = SettingsForm.supportingLabel("", size: 11)
+    private let copySnippetButton = ActionButton("Copy JSON", symbol: "doc.on.doc") {}
+    private var lastRenderedState: ReiMCPServerState?
+    private var copyEndpointResetTask: Task<Void, Never>?
+    private var copySnippetResetTask: Task<Void, Never>?
+    private var copyTokenResetTask: Task<Void, Never>?
+    private var generateResetTask: Task<Void, Never>?
+    private var observation: ModelObservation?
+
+    init(environment: AppEnvironment) {
+        self.environment = environment
+        settings = environment.mcpSettings
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        copyEndpointResetTask?.cancel()
+        copySnippetResetTask?.cancel()
+        copyTokenResetTask?.cancel()
+        generateResetTask?.cancel()
+    }
+
+    override func loadView() {
+        enabledSwitch.state = settings.isEnabled ? .on : .off
+        enabledSwitch.target = self
+        enabledSwitch.action = #selector(toggleEnabled)
+        enabledSwitch.toolTip = "Start or stop Rei’s built-in Streamable HTTP MCP server when saved."
+        enabledSwitch.setAccessibilityLabel("Enable MCP Server")
+
+        let badge = IconBadgeView(symbol: "server.rack", color: .controlAccentColor, size: 32, symbolSize: 16)
+        let serviceTitle = SettingsForm.label("Local MCP Server", size: 13, weight: .semibold)
+        let serviceSubtitle = SettingsForm.supportingLabel(
+            "Streamable HTTP endpoint for driving this workspace from AI coding agents.",
+            size: 11
+        )
+        let serviceCopy = NativeUI.column([serviceTitle, serviceSubtitle], spacing: 2)
+        serviceCopy.setContentHuggingPriority(.init(1), for: .horizontal)
+        serviceCopy.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        serviceTitle.widthAnchor.constraint(equalTo: serviceCopy.widthAnchor).isActive = true
+        serviceSubtitle.widthAnchor.constraint(equalTo: serviceCopy.widthAnchor).isActive = true
+        let serviceHeaderRow = NativeUI.row([badge, serviceCopy, enabledSwitch], spacing: 12)
+
+        statusIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        statusIcon.setContentHuggingPriority(.required, for: .horizontal)
+        statusLabel.isSelectable = true
+        statusLabel.setAccessibilityLabel("MCP Server Status")
+        let statusRow = SettingsForm.aligned(
+            "Status",
+            NativeUI.row([statusIcon, statusLabel, NativeUI.spacer()], spacing: 6)
+        )
+
+        host.stringValue = settings.host
+        host.setAccessibilityLabel("MCP Host")
+        host.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        port.stringValue = String(settings.port)
+        port.setAccessibilityLabel("MCP Port")
+        port.widthAnchor.constraint(equalToConstant: 76).isActive = true
+
+        token.stringValue = settings.accessToken
+        token.placeholderString = "Optional Bearer token"
+        token.setAccessibilityLabel("MCP Access Token")
+        token.setContentHuggingPriority(.init(1), for: .horizontal)
+        token.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        token.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
+
+        generateTokenButton.bezelStyle = .push
+        generateTokenButton.controlSize = .small
+        generateTokenButton.toolTip = "Generate a random Bearer token and copy it to the clipboard."
+        generateTokenButton.setAccessibilityLabel("Generate MCP Access Token")
+        generateTokenButton.onAction = { [weak self] in self?.generateAccessToken() }
+
+        copyTokenButton.bezelStyle = .push
+        copyTokenButton.controlSize = .small
+        copyTokenButton.toolTip = "Copy the MCP Access Token to the clipboard."
+        copyTokenButton.setAccessibilityLabel("Copy MCP Access Token")
+        copyTokenButton.onAction = { [weak self] in self?.copyAccessToken() }
+
+        for field in [host, port, token] {
+            field.delegate = self
+        }
+
+        endpointLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        endpointLabel.isSelectable = true
+        endpointLabel.isEditable = false
+        endpointLabel.isBezeled = false
+        endpointLabel.drawsBackground = false
+        endpointLabel.maximumNumberOfLines = 0
+        endpointLabel.lineBreakMode = .byWordWrapping
+        endpointLabel.setAccessibilityLabel("MCP Endpoint URL")
+
+        copyEndpointButton.bezelStyle = .push
+        copyEndpointButton.controlSize = .small
+        copyEndpointButton.toolTip = "Copy the MCP endpoint URL to the clipboard."
+        copyEndpointButton.setAccessibilityLabel("Copy MCP Endpoint URL")
+        copyEndpointButton.onAction = { [weak self] in self?.copyEndpoint() }
+
+        snippetLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        snippetLabel.isSelectable = true
+        snippetLabel.isEditable = false
+        snippetLabel.isBezeled = false
+        snippetLabel.drawsBackground = false
+        snippetLabel.maximumNumberOfLines = 0
+        snippetLabel.lineBreakMode = .byWordWrapping
+        snippetLabel.setAccessibilityLabel("MCP Client Configuration JSON")
+
+        copySnippetButton.bezelStyle = .push
+        copySnippetButton.controlSize = .small
+        copySnippetButton.toolTip = "Copy the MCP client configuration JSON to the clipboard."
+        copySnippetButton.setAccessibilityLabel("Copy MCP Client Configuration JSON")
+        copySnippetButton.onAction = { [weak self] in self?.copySnippet() }
+
+        let hostPort = SettingsForm.aligned(
+            "Host",
+            NativeUI.row([host, SettingsForm.label("Port"), port], spacing: 8)
+        )
+        let endpointRow = SettingsForm.aligned(
+            "Endpoint",
+            NativeUI.row([endpointLabel, NativeUI.spacer(), copyEndpointButton], spacing: 8)
+        )
+        let tokenRow = SettingsForm.aligned(
+            "Access Token",
+            NativeUI.row([token, generateTokenButton, copyTokenButton], spacing: 6)
+        )
+        let snippetHeader = NativeUI.row([
+            SettingsForm.supportingLabel("Add this server to Claude Code, Cursor, or Antigravity.", size: 11),
+            NativeUI.spacer(),
+            copySnippetButton,
+        ])
+
+        view = SettingsForm.page([
+            SettingsForm.card([serviceHeaderRow, statusRow]),
+            SettingsForm.section(
+                "Address",
+                [hostPort, endpointRow]
+            ),
+            SettingsForm.section(
+                "Authentication",
+                [tokenRow],
+                footer: authHint
+            ),
+            SettingsForm.section(
+                "Client Configuration",
+                [SettingsForm.group([snippetHeader, snippetLabel], spacing: 8)]
+            ),
+        ])
+
+        updateControlStates()
+        updateDerivedPreviews()
+        observation = ModelObservation { [weak self] in
+            self?.updateStatus()
+        }
+    }
+
+    @objc private func toggleEnabled() {
+        updateControlStates()
+        onVisibilityChange?()
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        updateControlStates()
+        updateDerivedPreviews()
+        onVisibilityChange?()
+    }
+
+    private func updateControlStates() {
+        let isEnabled = enabledSwitch.state == .on
+        host.isEnabled = isEnabled
+        port.isEnabled = isEnabled
+        token.isEnabled = isEnabled
+        generateTokenButton.isEnabled = isEnabled
+        copyTokenButton.isEnabled = isEnabled && !token.stringValue.isEmpty
+    }
+
+    private func updateStatus() {
+        let state = environment.mcpServerState
+        statusLabel.stringValue = state.displayName
+        let (symbol, tint, description): (String, NSColor, String) =
+            switch state {
+            case .running:
+                ("checkmark.circle.fill", .systemGreen, "Running")
+            case .stopped:
+                ("pause.circle.fill", .tertiaryLabelColor, "Stopped")
+            case .failed:
+                ("exclamationmark.triangle.fill", .systemRed, "Failed")
+            }
+        statusIcon.contentTintColor = tint
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description) {
+            if lastRenderedState != nil, lastRenderedState != state,
+                !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            {
+                statusIcon.setSymbolImage(image, contentTransition: .replace)
+            } else {
+                statusIcon.image = image
+            }
+        }
+        lastRenderedState = state
+    }
+
+    private func updateDerivedPreviews() {
+        let trimmedHost = host.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedHost = trimmedHost.isEmpty ? MCPSettings.defaultHost : trimmedHost
+        let formattedHost =
+            resolvedHost.contains(":") && !resolvedHost.hasPrefix("[") ? "[\(resolvedHost)]" : resolvedHost
+        if let parsedPort = try? parsedPort() {
+            let endpoint = "http://\(formattedHost):\(parsedPort)\(MCPSettings.endpointPath)"
+            endpointLabel.stringValue = endpoint
+            copyEndpointButton.isEnabled = true
+            copySnippetButton.isEnabled = true
+            snippetLabel.stringValue = clientConfigSnippet(endpoint: endpoint, hasToken: !token.stringValue.isEmpty)
+        } else {
+            endpointLabel.stringValue = "Enter a valid port between 1 and 65535"
+            copyEndpointButton.isEnabled = false
+            copySnippetButton.isEnabled = false
+            snippetLabel.stringValue = "Enter a valid port to preview the client configuration."
+        }
+        updateAuthHint(host: trimmedHost)
+    }
+
+    private func updateAuthHint(host trimmedHost: String) {
+        if !MCPSettings.isLoopbackHost(trimmedHost) && token.stringValue.isEmpty {
+            authHint.stringValue =
+                "An Access Token is required for non-loopback hosts so other machines cannot control this workspace."
+        } else {
+            authHint.stringValue =
+                "Optional Bearer token checked on Authorization headers. Leave empty only for local loopback."
+        }
+    }
+
+    private func clientConfigSnippet(endpoint: String, hasToken: Bool) -> String {
+        if hasToken {
+            return """
+                {
+                  "mcpServers": {
+                    "rei": {
+                      "url": "\(endpoint)",
+                      "headers": {
+                        "Authorization": "Bearer <your-access-token>"
+                      }
+                    }
+                  }
+                }
+                """
+        }
+        return """
+            {
+              "mcpServers": {
+                "rei": {
+                  "url": "\(endpoint)"
+                }
+              }
+            }
+            """
+    }
+
+    private func generateAccessToken() {
+        var bytes = [UInt8](repeating: 0, count: 24)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else { return }
+        let generated = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        token.stringValue = generated
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(generated, forType: .string)
+        updateControlStates()
+        updateDerivedPreviews()
+        onVisibilityChange?()
+        flashButton(
+            generateTokenButton,
+            normalTitle: "Generate",
+            normalSymbol: "key.horizontal",
+            activeTitle: "Copied",
+            task: &generateResetTask
+        )
+    }
+
+    private func copyAccessToken() {
+        let value = token.stringValue
+        guard !value.isEmpty, copyTokenButton.isEnabled else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        flashButton(
+            copyTokenButton,
+            normalTitle: "Copy",
+            normalSymbol: "doc.on.doc",
+            activeTitle: "Copied",
+            task: &copyTokenResetTask
+        )
+    }
+
+    private func copyEndpoint() {
+        let value = endpointLabel.stringValue
+        guard !value.isEmpty, copyEndpointButton.isEnabled else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        flashButton(
+            copyEndpointButton,
+            normalTitle: "Copy",
+            normalSymbol: "doc.on.doc",
+            activeTitle: "Copied",
+            task: &copyEndpointResetTask
+        )
+    }
+
+    private func copySnippet() {
+        let value = snippetLabel.stringValue
+        guard !value.isEmpty, copySnippetButton.isEnabled else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        flashButton(
+            copySnippetButton,
+            normalTitle: "Copy JSON",
+            normalSymbol: "doc.on.doc",
+            activeTitle: "Copied",
+            task: &copySnippetResetTask
+        )
+    }
+
+    private func flashButton(
+        _ button: ActionButton,
+        normalTitle: String,
+        normalSymbol: String,
+        activeTitle: String,
+        task: inout Task<Void, Never>?
+    ) {
+        task?.cancel()
+        button.title = activeTitle
+        button.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: activeTitle)
+        task = Task { @MainActor [weak button] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, let button else { return }
+            button.title = normalTitle
+            button.image = NSImage(systemSymbolName: normalSymbol, accessibilityDescription: normalTitle)
+        }
+    }
+
+    private func parsedPort() throws -> UInt16 {
+        let value = port.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }), let number = UInt16(value), number > 0
+        else {
+            throw NativeActionError(message: "MCP port must be a decimal integer between 1 and 65535")
+        }
+        return number
+    }
+
+    func validatedSettings() throws -> MCPSettings {
+        loadViewIfNeeded()
+        var result = settings
+        result.isEnabled = enabledSwitch.state == .on
+        let trimmedHost = host.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.host = trimmedHost.isEmpty ? MCPSettings.defaultHost : trimmedHost
+        result.port = try parsedPort()
+        result.accessToken = token.stringValue
+        if result.isEnabled, !result.isLoopbackHost, result.accessToken.isEmpty {
+            throw NativeActionError(message: "Enter an MCP Access Token before binding to a non-loopback host.")
+        }
+        return result
     }
 }

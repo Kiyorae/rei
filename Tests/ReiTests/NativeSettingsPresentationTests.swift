@@ -18,7 +18,7 @@ struct NativeSettingsPresentationTests {
     ]
     private static let appearances = [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)]
     private static let pages: [(String, ReiSettingsTab)] = [
-        ("connection", .connection), ("personas", .roles), ("about", .about),
+        ("connection", .connection), ("mcp", .mcp), ("personas", .roles), ("about", .about),
     ]
 
     @Test("The native preferences toolbar keeps selection and titles in sync through rapid reversals")
@@ -32,8 +32,8 @@ struct NativeSettingsPresentationTests {
         #expect(window.toolbarStyle == .preference)
         #expect(toolbar.displayMode == .iconAndLabel)
         let items = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace }
-        try #require(items.map(\.label) == ["Connection", "Personas", "About"])
-        for index in [2, 1, 0] {
+        try #require(items.map(\.label) == ["Connection", "MCP", "Personas", "About"])
+        for index in [3, 2, 1, 0] {
             let item = items[index]
             #expect(item.image != nil)
             let action = try #require(item.action)
@@ -136,6 +136,7 @@ struct NativeSettingsPresentationTests {
                 let expectedHeadings: [String]
                 switch tab {
                 case .connection: expectedHeadings = ["Address", "Authentication", "Behavior"]
+                case .mcp: expectedHeadings = ["Address", "Authentication", "Client Configuration"]
                 case .roles: expectedHeadings = ["Identity Assignment", "Manage Personas"]
                 case .about: expectedHeadings = ["Protocol Documentation", "Components & Licenses"]
                 }
@@ -361,7 +362,7 @@ struct NativeSettingsPresentationTests {
                 settings.select(tab)
                 prepareForDisplay(window)
                 #expect(window.titleVisibility == .visible)
-                #expect(window.title == ["Connection", "Personas", "About"][settingsPageRow(for: tab)])
+                #expect(window.title == ["Connection", "MCP", "Personas", "About"][settingsPageRow(for: tab)])
                 let scroll = try #require(descendants(NSScrollView.self, in: content).first)
                 let frame = scroll.convert(scroll.bounds, to: nil)
                 #expect(frame.maxY <= window.contentLayoutRect.maxY + 1)
@@ -456,8 +457,9 @@ struct NativeSettingsPresentationTests {
     private func settingsPageRow(for tab: ReiSettingsTab) -> Int {
         switch tab {
         case .connection: 0
-        case .roles: 1
-        case .about: 2
+        case .mcp: 1
+        case .roles: 2
+        case .about: 3
         }
     }
 

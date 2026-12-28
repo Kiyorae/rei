@@ -821,13 +821,13 @@ struct NativeChatPresentationTests {
         let content = try #require(window.contentView)
         let toolbar = try #require(window.toolbar)
         let pages = settings.toolbarSelectableItemIdentifiers(toolbar)
-        try #require(pages.count == 3)
+        try #require(pages.count == 4)
         for size in [NSSize(width: 620, height: 720), NSSize(width: 540, height: 480)] {
             window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 window.appearance = NSAppearance(named: appearance)
-                for (index, name) in ["connection", "personas", "about"].enumerated() {
-                    settings.select([ReiSettingsTab.connection, .roles, .about][index])
+                for (index, name) in ["connection", "mcp", "personas", "about"].enumerated() {
+                    settings.select([ReiSettingsTab.connection, .mcp, .roles, .about][index])
                     try await settle(content)
                     #expect(toolbar.selectedItemIdentifier == pages[index])
                     let detail = content
@@ -835,7 +835,7 @@ struct NativeChatPresentationTests {
                     #expect(scroll.bounds.height > 200, "Settings retain a usable scrolling area at minimum size")
                     #expect(abs(scroll.documentVisibleRect.minY) < 1, "Each settings page begins at its first section")
                     let action = try #require(
-                        descendants(ActionButton.self, in: detail).first { $0.title == (index == 2 ? "Done" : "Save") })
+                        descendants(ActionButton.self, in: detail).first { $0.title == (index == 3 ? "Done" : "Save") })
                     #expect(content.bounds.contains(action.convert(action.bounds, to: content)))
                     for button in descendants(ActionButton.self, in: detail) {
                         #expect(

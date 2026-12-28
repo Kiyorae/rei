@@ -49,7 +49,7 @@ Switch personas in the sidebar to test the same conversation from different acco
 persona has a separate draft in each chat. Open **Conversation Details** (⌥⌘I) to inspect
 members, files, announcements, and highlights where the selected protocol supports them.
 
-[Workspace guide](docs/ui-modernization.md) · [Demo and development](docs/development.md#demo-mode)
+[Workspace guide](docs/ui-modernization.md) · [MCP server](docs/mcp.md) · [Demo and development](docs/development.md#demo-mode)
 
 ### Diagnostics
 

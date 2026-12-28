@@ -22,6 +22,7 @@ review requirements.
 | `Sources/ReiProtocol/` | Shared platform operations, sessions, media services, and adapter contracts |
 | `Sources/ReiOneBot/`, `Sources/ReiMilky/` | OneBot V11/V12 and Milky request handling and event encoding |
 | `Sources/ReiBotAPI/` | QQ Official, Discord v10, and Feishu HTTP APIs, gateways, and callbacks |
+| `Sources/ReiMCP/` | Built-in Streamable HTTP Model Context Protocol server and workspace tools |
 | `Sources/ReiLogging/` | Typed diagnostics, local logs, and Sentry filtering |
 | `Sources/CSilk/` | Vendored SILK decoder and its C interface |
 | `Tests/ReiTests/`, `Tests/Interop/` | Swift Testing suites, fixtures, and Python adapter dependencies |

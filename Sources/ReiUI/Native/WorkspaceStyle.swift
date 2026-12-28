@@ -133,17 +133,36 @@ final class SettingsCardView: WorkspaceDrawingView {
         return NSColor.separatorColor.withAlphaComponent(isDark ? 0.25 : 0.18)
     }
 
-    private let stack = NativeUI.column(spacing: 0)
+    private final class CardStackView: NSStackView {
+        var onBeforeLayout: (() -> Void)?
+
+        override func layout() {
+            onBeforeLayout?()
+            super.layout()
+        }
+    }
+
+    private let stack = CardStackView()
     private var rowEntries: [(row: NSView, divider: NSView)] = []
 
-    init(rows: [NSView] = [], horizontalPadding: CGFloat = 14, verticalPadding: CGFloat = 4) {
+    init(
+        rows: [NSView] = [],
+        horizontalPadding: CGFloat = 14,
+        verticalPadding: CGFloat = 4,
+        rowSpacing: CGFloat = 0
+    ) {
         super.init(frame: .zero)
         setContentHuggingPriority(.init(1), for: .horizontal)
         setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
+        stack.orientation = .vertical
+        stack.distribution = .fill
+        stack.alignment = .leading
+        stack.spacing = rowSpacing
         stack.edgeInsets = NSEdgeInsets(
             top: verticalPadding, left: horizontalPadding, bottom: verticalPadding, right: horizontalPadding)
         stack.detachesHiddenViews = true
+        stack.onBeforeLayout = { [weak self] in self?.syncDividerVisibility() }
         NativeUI.embed(stack, in: self)
         setRows(rows)
     }

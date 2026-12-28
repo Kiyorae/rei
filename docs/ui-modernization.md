@@ -6,7 +6,7 @@ Rei uses AppKit for the application lifecycle, menus, windows, inspectors, and m
 
 The conversation sidebar fills the window height. Search at the top or switch the sending identity below the search field. Conversation rows show an avatar, a name, a timestamp, and up to two lines of preview text. The selection follows the conversation as the list changes. Connection status and Settings appear at the bottom.
 
-Open Settings (`⌘,`) to switch between **Connection**, **Personas**, and **About** in the toolbar. Switching pages preserves pending edits. Choose **Save** on Connection or Personas to apply them.
+Open Settings (`⌘,`) to switch between **Connection**, **MCP**, **Personas**, and **About** in the toolbar. Switching pages preserves pending edits. Choose **Save** on Connection, MCP, or Personas to apply them.
 
 **Conversation Details** (`⌥⌘I`) takes the place of the transcript. Choose a section to inspect members or shared content, then use Back to return to the overview and again to return to chat. Available sections depend on the protocol and conversation.
 

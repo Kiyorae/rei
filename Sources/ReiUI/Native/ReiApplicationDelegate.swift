@@ -48,7 +48,9 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
     private func openWorkspace(demoMode: Bool, preserveFrame: Bool) throws {
         let finish = SentryReporting.begin(.workspace)
         defer { finish() }
-        let previousWindow = workspace?.window
+        let previousWorkspace = workspace
+        let previousEnvironment = previousWorkspace?.environment
+        let previousWindow = previousWorkspace?.window
         let previousFrame = preserveFrame ? previousWindow?.frame : nil
         demoTask?.cancel()
         demoTask = nil
@@ -80,6 +82,12 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         previousWindow?.close()
+        Task { @MainActor in
+            await previousEnvironment?.stopMCPServer()
+            if !demoMode, environment.mcpSettings.isEnabled {
+                await environment.applyMCPSettings()
+            }
+        }
         if let showcase { demoTask = Task { await showcase.run() } }
     }
 
@@ -95,6 +103,9 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
     public func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     public func applicationWillTerminate(_ notification: Notification) {
         demoTask?.cancel()
+        if let environment = workspace?.environment {
+            Task { await environment.stopMCPServer() }
+        }
         SentryReporting.stop()
     }
 

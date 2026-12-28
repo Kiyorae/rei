@@ -3,6 +3,7 @@ import Observation
 import ReiBotAPI
 import ReiCore
 import ReiLogging
+import ReiMCP
 import ReiMilky
 import ReiOneBot
 import ReiProtocol
@@ -14,7 +15,7 @@ import ReiProtocol
 /// bridges their async streams into observable properties for AppKit controllers.
 @Observable
 @MainActor
-public final class AppEnvironment {
+public final class AppEnvironment: Sendable {
     public let store: ReiStore
     public let platform: PlatformService
     public let appLog: AppLog
@@ -43,6 +44,9 @@ public final class AppEnvironment {
     /// Connection configuration, persisted between launches.
     public var settings = ConnectionSettings()
     public var selectedProtocol: ProtocolChoice = .oneBotV11
+    /// Built-in local MCP server configuration, persisted between launches.
+    public var mcpSettings = MCPSettings()
+    public private(set) var mcpServerState: ReiMCPServerState = .stopped
 
     public var sessionState: SessionState = .idle
     public var roundTripTimeState: RoundTripTimeState = .unavailable
@@ -58,6 +62,8 @@ public final class AppEnvironment {
     public var lastError: String?
 
     private var session: ProtocolSession?
+    private var mcpServer: ReiMCPServer?
+    private var mcpGeneration: UInt64 = 0
     private var observationTasks: [Task<Void, Never>] = []
     private var conversationObservation: Task<Void, Never>?
     private var conversationStateObservation: Task<Void, Never>?
@@ -123,6 +129,7 @@ public final class AppEnvironment {
         }
         settings = connectionSettings
         selectedProtocol = protocolChoice
+        mcpSettings = SettingsStorage.loadMCP(defaults: defaults)
         activeUserID = SettingsStorage.loadActiveUserID(defaults: defaults)
         botUserID = SettingsStorage.loadBotUserID(defaults: defaults)
         if let settingsLoadFailure {
@@ -489,7 +496,20 @@ public final class AppEnvironment {
         as senderID: User.ID
     ) async -> Bool {
         do {
-            try await performThrowing(.sendMessage) {
+            _ = try await sendReturningMessage(content: content, in: chat, as: senderID)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func sendReturningMessage(
+        content: [MessageSegment],
+        in chat: Chat,
+        as senderID: User.ID
+    ) async throws -> Message {
+        do {
+            let stored = try await performThrowing(.sendMessage) {
                 guard !self.isChangingBotIdentity else {
                     throw PlatformError.notPermitted(
                         "Wait for the bot account change to finish reconnecting"
@@ -518,7 +538,7 @@ public final class AppEnvironment {
                         "The live connection belongs to a different bot account; reconnect first"
                     )
                 }
-                try await self.platform.sendMessage(
+                return try await self.platform.sendMessage(
                     scene: chat.scene,
                     peerID: chat.peerID,
                     senderID: senderID,
@@ -527,12 +547,12 @@ public final class AppEnvironment {
                 )
             }
             lastError = nil
-            return true
+            return stored
         } catch is CancellationError {
-            return false
+            throw CancellationError()
         } catch {
             lastError = error.localizedDescription
-            return false
+            throw error
         }
     }
 
@@ -993,6 +1013,7 @@ public final class AppEnvironment {
     public func saveSettings() -> Bool {
         do {
             try SettingsStorage.save(settings, defaults: defaults)
+            try SettingsStorage.saveMCP(mcpSettings, defaults: defaults)
             SettingsStorage.saveProtocol(selectedProtocol, defaults: defaults)
             SettingsStorage.saveIdentities(
                 activeUserID: activeUserID,
@@ -1007,6 +1028,70 @@ public final class AppEnvironment {
             lastError = error.localizedDescription
             return false
         }
+    }
+
+    // MARK: - Embedded MCP Server
+
+    /// Applies ``mcpSettings``, starting or restarting the local MCP server when enabled
+    /// and stopping it when disabled.
+    @discardableResult
+    public func applyMCPSettings() async -> Bool {
+        if mcpSettings.isEnabled {
+            return await startMCPServer()
+        }
+        await stopMCPServer()
+        return true
+    }
+
+    @discardableResult
+    public func startMCPServer() async -> Bool {
+        mcpGeneration &+= 1
+        let generation = mcpGeneration
+
+        if let existing = mcpServer {
+            await existing.stop()
+            guard generation == mcpGeneration else { return false }
+            mcpServer = nil
+        }
+
+        let currentSettings = mcpSettings
+        let server = ReiMCPServer(workspace: self)
+        mcpServer = server
+
+        do {
+            let boundPort = try await server.start(settings: currentSettings)
+            guard generation == mcpGeneration, mcpServer === server else {
+                await server.stop()
+                return false
+            }
+            let host = currentSettings.host.trimmingCharacters(in: .whitespacesAndNewlines)
+            mcpServerState = .running(host: host.isEmpty ? MCPSettings.defaultHost : host, port: boundPort)
+            appLog.record(.operationCompleted(.startMCPServer))
+            return true
+        } catch {
+            guard generation == mcpGeneration else {
+                await server.stop()
+                return false
+            }
+            await server.stop()
+            mcpServer = nil
+            mcpServerState = .failed(error.localizedDescription)
+            recordOperationFailure(.startMCPServer, error)
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    public func stopMCPServer() async {
+        mcpGeneration &+= 1
+        guard let existing = mcpServer else {
+            mcpServerState = .stopped
+            return
+        }
+        mcpServer = nil
+        await existing.stop()
+        mcpServerState = .stopped
+        appLog.record(.operationCompleted(.stopMCPServer))
     }
 
     // MARK: - Helpers
@@ -1396,6 +1481,7 @@ extension SessionState {
 /// system already handles atomic writes and per-user separation.
 enum SettingsStorage {
     private static let settingsKey = "rei.connection.settings"
+    private static let mcpSettingsKey = "rei.mcp.settings"
     private static let protocolKey = "rei.connection.protocol"
     private static let activeUserKey = "rei.persona.active-user"
     private static let botUserKey = "rei.persona.bot-user"
@@ -1434,6 +1520,23 @@ enum SettingsStorage {
         let data = try JSONEncoder().encode(settings)
         defaults.set(data, forKey: settingsKey)
         defaults.set(currentSettingsSchemaVersion, forKey: settingsSchemaVersionKey)
+    }
+
+    static func loadMCP(defaults: UserDefaults = .standard) -> MCPSettings {
+        guard let data = defaults.data(forKey: mcpSettingsKey),
+            let decoded = try? JSONDecoder().decode(MCPSettings.self, from: data)
+        else {
+            return MCPSettings()
+        }
+        return decoded
+    }
+
+    static func saveMCP(
+        _ settings: MCPSettings,
+        defaults: UserDefaults = .standard
+    ) throws {
+        let data = try JSONEncoder().encode(settings)
+        defaults.set(data, forKey: mcpSettingsKey)
     }
 
     static func loadProtocol(defaults: UserDefaults = .standard) -> ProtocolChoice {

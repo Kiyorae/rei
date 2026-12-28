@@ -2,6 +2,7 @@ import ReiCore
 
 public enum ReiSettingsTab: Hashable, Sendable {
     case connection
+    case mcp
     case roles
     case about
 }

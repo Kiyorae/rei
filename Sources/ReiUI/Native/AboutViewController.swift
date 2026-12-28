@@ -42,7 +42,7 @@ final class AboutViewController: NSViewController {
         let privacyCopy = SettingsForm.supportingLabel(
             "Includes crashes, error categories, and startup timings. Conversations and credentials stay private.",
             size: 11)
-        sections.append(SettingsForm.section("Privacy", [crashReporting, privacyCopy]))
+        sections.append(SettingsForm.section("Privacy", [crashReporting], footer: privacyCopy))
         if let url = environment.store.fileURL {
             let row = NativeUI.row([
                 NativeUI.label("Conversation data"), NativeUI.spacer(),
