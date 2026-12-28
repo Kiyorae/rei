@@ -51,6 +51,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         connection.onVisibilityChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
         mcp.onVisibilityChange = { [weak self] in self?.rebuildKeyLoop(recalculate: false) }
         select(tab)
+        window.minSize = NSSize(width: 540, height: 480)
         window.setContentSize(initialSize)
         window.center()
     }
@@ -242,6 +243,7 @@ private final class SettingsDetailController: NSViewController {
             view.addSubview(child)
         }
         NSLayoutConstraint.activate([
+            view.widthAnchor.constraint(greaterThanOrEqualToConstant: 540),
             pageContainer.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
             pageContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pageContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -342,7 +344,7 @@ enum SettingsForm {
         let label = NSTextField(wrappingLabelWithString: value)
         label.font = .systemFont(ofSize: size, weight: weight)
         label.textColor = .labelColor
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.init(100), for: .horizontal)
         return label
     }
 
@@ -358,6 +360,7 @@ enum SettingsForm {
         let name = label(title)
         name.alignment = .right
         let row = NativeUI.row([name, content], spacing: 10)
+        row.setHuggingPriority(.init(1), for: .horizontal)
         name.widthAnchor.constraint(equalToConstant: 148).isActive = true
         return row
     }
@@ -370,6 +373,7 @@ enum SettingsForm {
             popup.widthAnchor.constraint(equalToConstant: 240).isActive = true
         }
         let line = NativeUI.row([control, NativeUI.spacer()], spacing: 0)
+        line.setHuggingPriority(.init(1), for: .horizontal)
         let field = aligned(title, line)
         guard let description else { return field }
         return group([field, aligned("", supportingLabel(description, size: 11))], spacing: 3)
@@ -384,15 +388,24 @@ enum SettingsForm {
         SettingsCardView(rows: rows, horizontalPadding: 14, verticalPadding: 10, rowSpacing: rowSpacing)
     }
 
+    private static func insetHorizontally(_ child: NSView, by inset: CGFloat = 4) -> NSView {
+        let container = NSView()
+        child.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(child)
+        NSLayoutConstraint.activate([
+            child.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: inset),
+            child.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -inset),
+            child.topAnchor.constraint(equalTo: container.topAnchor),
+            child.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        return container
+    }
+
     static func section(_ title: String, _ rows: [NSView], footer: NSView? = nil) -> NSView {
         let heading = label(title, size: 12, weight: .semibold)
-        let headingRow = NativeUI.row([heading, NativeUI.spacer()], spacing: 0)
-        headingRow.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        var items: [NSView] = [headingRow, card(rows)]
+        var items: [NSView] = [insetHorizontally(heading), card(rows)]
         if let footer {
-            let footerRow = NativeUI.row([footer, NativeUI.spacer()], spacing: 0)
-            footerRow.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-            items.append(footerRow)
+            items.append(insetHorizontally(footer))
         }
         return group(items, spacing: 6)
     }
@@ -407,6 +420,7 @@ enum SettingsForm {
 
     static func page(_ sections: [NSView]) -> NSScrollView {
         let column = NativeUI.column(sections, spacing: 14)
+        column.setHuggingPriority(.init(1), for: .horizontal)
         column.edgeInsets = NSEdgeInsets(top: 14, left: 24, bottom: 16, right: 24)
         for section in sections {
             section.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -48).isActive = true

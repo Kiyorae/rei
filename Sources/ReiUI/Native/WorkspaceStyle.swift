@@ -159,6 +159,7 @@ final class SettingsCardView: WorkspaceDrawingView {
         stack.distribution = .fill
         stack.alignment = .leading
         stack.spacing = rowSpacing
+        stack.setHuggingPriority(.init(1), for: .horizontal)
         stack.edgeInsets = NSEdgeInsets(
             top: verticalPadding, left: horizontalPadding, bottom: verticalPadding, right: horizontalPadding)
         stack.detachesHiddenViews = true

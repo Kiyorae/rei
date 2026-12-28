@@ -109,6 +109,7 @@ final class AboutViewController: NSViewController {
     ) -> NSTextField {
         let label = NativeUI.label(text, style: style)
         label.textColor = Self.supportingTextColor
+        label.setContentCompressionResistancePriority(.init(100), for: .horizontal)
         return label
     }
 
@@ -123,8 +124,11 @@ final class AboutViewController: NSViewController {
     private func textColumn(_ labels: [NSView], spacing: CGFloat = 8) -> NSView {
         let column = NativeUI.column(labels, spacing: spacing)
         column.setContentHuggingPriority(.init(1), for: .horizontal)
-        column.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for label in labels { label.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }
+        column.setContentCompressionResistancePriority(.init(50), for: .horizontal)
+        for label in labels {
+            label.setContentCompressionResistancePriority(.init(50), for: .horizontal)
+            label.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+        }
         return column
     }
 
