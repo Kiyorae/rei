@@ -83,6 +83,8 @@ public enum AppLogOperation: String, CaseIterable, Codable, Sendable {
     case exportLogs = "logs.export"
     case runShowcase = "showcase.run"
     case connectShowcase = "showcase.connect"
+    case startMCPServer = "mcp.start"
+    case stopMCPServer = "mcp.stop"
 }
 
 public enum AppLogProtocol: String, CaseIterable, Codable, Sendable {

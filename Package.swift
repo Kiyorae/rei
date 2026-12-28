@@ -13,6 +13,7 @@ let package = Package(
             url: "https://github.com/Innei/MarkdownView.git", revision: "757b6fcc4b3095e84f4c0613f4b98147f49dcd09"),
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
         .package(url: "https://github.com/getsentry/sentry-cocoa.git", exact: "9.38.0"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
     ],
     targets: [
         .target(name: "ReiLogging", dependencies: [.product(name: "Sentry", package: "sentry-cocoa")]),
@@ -34,11 +35,19 @@ let package = Package(
             name: "ReiBotAPI",
             dependencies: ["ReiProtocol", .product(name: "SwiftProtobuf", package: "swift-protobuf")]),
 
+        // Local Streamable HTTP Model Context Protocol server for driving Rei from AI agents.
+        .target(
+            name: "ReiMCP",
+            dependencies: [
+                "ReiCore", "ReiProtocol", "ReiTransport", "ReiLogging",
+                .product(name: "MCP", package: "swift-sdk"),
+            ]),
+
         // AppKit user interface.
         .target(
             name: "ReiUI",
             dependencies: [
-                "ReiCore", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI", "ReiLogging",
+                "ReiCore", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI", "ReiMCP", "ReiLogging",
                 .product(name: "MarkdownView", package: "MarkdownView"),
             ],
             resources: [.copy("Resources/Showcase"), .copy("Resources/Licenses")]
@@ -48,7 +57,8 @@ let package = Package(
             name: "ReiTests",
             dependencies: [
                 "ReiCore", "ReiTransport", "ReiProtocol", "ReiOneBot", "ReiMilky", "ReiBotAPI",
-                "ReiLogging",
+                "ReiMCP", "ReiLogging",
+                .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "Sentry", package: "sentry-cocoa"),
                 .target(name: "ReiUI"),
             ],

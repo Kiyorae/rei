@@ -90,6 +90,24 @@ struct ComponentAcknowledgement: Identifiable {
             ("LRUCache", "Rendering cache", "nicklockwood/LRUCache", "MIT", "LICENSE.md"),
             ("SwiftProtobuf", "Feishu gateway frames", "apple/swift-protobuf", "Apache-2.0", "LICENSE.txt"),
             ("Sentry", "Crash and error reporting", "getsentry/sentry-cocoa", "MIT", "LICENSE.md"),
+            ("MCP", "Model Context Protocol server", "modelcontextprotocol/swift-sdk", "Apache-2.0 / MIT", "LICENSE"),
+            (
+                "swift-system", "System call interfaces", "apple/swift-system",
+                "Apache-2.0 with Swift exception", "LICENSE.txt"
+            ),
+            (
+                "swift-log", "Logging API for MCP SDK", "apple/swift-log",
+                "Apache-2.0 with Swift exception", "LICENSE.txt"
+            ),
+            (
+                "swift-crypto", "Cryptographic primitives", "apple/swift-crypto",
+                "Apache-2.0 with Swift exception", "LICENSE.txt"
+            ),
+            (
+                "swift-asn1", "ASN.1 encoding for Swift Crypto", "apple/swift-asn1",
+                "Apache-2.0 with Swift exception", "LICENSE.txt"
+            ),
+            ("Yams", "YAML parsing for MCP SDK", "jpsim/Yams", "MIT", "LICENSE"),
         ]
         return components.map { name, purpose, repository, license, filename in
             let homepage = URL(string: "https://github.com/" + repository)!
