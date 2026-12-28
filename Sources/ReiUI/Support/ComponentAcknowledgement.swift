@@ -1,6 +1,6 @@
 import Foundation
 
-/// Credits and bundled notices for shipped components. Media tool versions come
+/// Credits and bundled notices for third-party components and build tools. Media tool versions come
 /// from their build lockfile; Swift package revisions are pinned by SwiftPM.
 struct ComponentAcknowledgement: Identifiable {
     let id: String
@@ -81,33 +81,40 @@ struct ComponentAcknowledgement: Identifiable {
             ("Litext", "Native text layout and selection", "Lakr233/Litext", "MIT", "LICENSE"),
             ("Highlightr", "Code syntax highlighting", "raspu/Highlightr", "MIT", "LICENSE"),
             ("highlight.js", "Syntax highlighting engine", "highlightjs/highlight.js", "BSD-3-Clause", "LICENSE"),
-            ("SwiftMath", "Math typesetting", "mgriebling/SwiftMath", "MIT", "LICENSE"),
+            ("SwiftMath", "Math typesetting", "mgriebling/SwiftMath", "MIT and font notices", "LICENSE"),
             ("swift-cmark", "Markdown parsing", "swiftlang/swift-cmark", "BSD-2-Clause and bundled notices", "COPYING"),
             (
                 "swift-collections", "Collection data structures", "apple/swift-collections",
                 "Apache-2.0 with Swift exception", "LICENSE.txt"
             ),
             ("LRUCache", "Rendering cache", "nicklockwood/LRUCache", "MIT", "LICENSE.md"),
-            ("SwiftProtobuf", "Feishu gateway frames", "apple/swift-protobuf", "Apache-2.0", "LICENSE.txt"),
-            ("Sentry", "Crash and error reporting", "getsentry/sentry-cocoa", "MIT", "LICENSE.md"),
+            (
+                "SwiftProtobuf", "Feishu gateway frames", "apple/swift-protobuf",
+                "Apache-2.0 with Swift exception", "LICENSE.txt"
+            ),
+            ("Sentry", "Crash and error reporting", "getsentry/sentry-cocoa", "MIT and bundled notices", "LICENSE.md"),
             ("MCP", "Model Context Protocol server", "modelcontextprotocol/swift-sdk", "Apache-2.0 / MIT", "LICENSE"),
             (
                 "swift-system", "System call interfaces", "apple/swift-system",
                 "Apache-2.0 with Swift exception", "LICENSE.txt"
             ),
-            (
-                "swift-log", "Logging API for MCP SDK", "apple/swift-log",
-                "Apache-2.0 with Swift exception", "LICENSE.txt"
-            ),
-            (
-                "swift-crypto", "Cryptographic primitives", "apple/swift-crypto",
-                "Apache-2.0 with Swift exception", "LICENSE.txt"
-            ),
-            (
-                "swift-asn1", "ASN.1 encoding for Swift Crypto", "apple/swift-asn1",
-                "Apache-2.0 with Swift exception", "LICENSE.txt"
-            ),
+            ("swift-log", "Logging API for MCP SDK", "apple/swift-log", "Apache-2.0", "LICENSE.txt"),
+            ("swift-crypto", "Cryptographic primitives", "apple/swift-crypto", "Apache-2.0", "LICENSE.txt"),
             ("Yams", "YAML parsing for MCP SDK", "jpsim/Yams", "MIT", "LICENSE"),
+            ("libyaml", "YAML C parser", "yaml/libyaml", "MIT", "License"),
+            ("swift-asn1", "ASN.1 support for CryptoExtras", "apple/swift-asn1", "Apache-2.0", "LICENSE.txt"),
+            (
+                "swift-nio", "Networking for MCP SDK examples and tools", "apple/swift-nio",
+                "Apache-2.0 and bundled notices", "LICENSE.txt"
+            ),
+            (
+                "swift-atomics", "Atomic operations for SwiftNIO", "apple/swift-atomics",
+                "Apache-2.0 with Swift exception", "LICENSE.txt"
+            ),
+            (
+                "xcodebuild-linux-action-arm64", "CI build tool only",
+                "owngoal-dev/xcodebuild-linux-action-arm64", "MIT", "LICENSE"
+            ),
         ]
         return components.map { name, purpose, repository, license, filename in
             let homepage = URL(string: "https://github.com/" + repository)!

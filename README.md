@@ -88,7 +88,42 @@ of reports. [Diagnostic fields and configuration](docs/development.md#sentry-dia
 
 [Testing](docs/development.md#testing) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
 
-## Project Provenance
+## License and acknowledgements
 
 Rei is an independent native macOS implementation inspired by [Akirami’s Matcha](https://github.com/A-kirami/matcha).
 Rei and the upstream code (© 2023 Akirami) are licensed under [AGPL-3.0](LICENSE).
+
+Open **Rei → Settings… → About → Components & Licenses** to read third-party notices offline.
+The repository includes [package and tool notices](Sources/ReiUI/Resources/Licenses) and the
+[Skype SILK SDK license](Sources/CSilk/LICENSE). The [media build](RELEASING.md#bundled-media-tools)
+packages the FFmpeg helper's licenses and source archives in `Contents/Resources/MediaTools`.
+
+<details>
+<summary>Third-party projects and licenses</summary>
+
+| Project | License |
+| --- | --- |
+| [MarkdownView](https://github.com/Innei/MarkdownView), [Litext](https://github.com/Lakr233/Litext), [Highlightr](https://github.com/raspu/Highlightr), [LRUCache](https://github.com/nicklockwood/LRUCache) | MIT |
+| [highlight.js](https://github.com/highlightjs/highlight.js) | BSD-3-Clause |
+| [SwiftMath](https://github.com/mgriebling/SwiftMath) | MIT and [font notices](Sources/ReiUI/Resources/Licenses/SwiftMath.txt) |
+| [swift-cmark](https://github.com/swiftlang/swift-cmark) | BSD-2-Clause and [additional notices](Sources/ReiUI/Resources/Licenses/swift-cmark.txt) |
+| [SwiftProtobuf](https://github.com/apple/swift-protobuf), [swift-collections](https://github.com/apple/swift-collections), [swift-system](https://github.com/apple/swift-system) | Apache-2.0 with Swift exception |
+| [Sentry](https://github.com/getsentry/sentry-cocoa) | MIT and [additional notices](Sources/ReiUI/Resources/Licenses/Sentry.txt) |
+| [MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) | [Apache-2.0 and MIT](Sources/ReiUI/Resources/Licenses/MCP.txt) |
+| [swift-log](https://github.com/apple/swift-log), [swift-crypto](https://github.com/apple/swift-crypto) | Apache-2.0 |
+| [Yams](https://github.com/jpsim/Yams), [libyaml](https://github.com/yaml/libyaml) | MIT |
+| [Skype SILK SDK](Sources/CSilk/NOTICE.md) | [Skype SDK License](Sources/CSilk/LICENSE) |
+| [FFmpeg](https://ffmpeg.org/) | LGPL-3.0-or-later |
+| [LAME](https://lame.sourceforge.io/) | LGPL-2.0-or-later |
+| [OpenCORE AMR](https://opencore-amr.sourceforge.net/) | Apache-2.0 |
+| [Speex](https://www.speex.org/) | BSD-3-Clause |
+
+| Additional packages in [Package.resolved](Package.resolved) and build tools | License |
+| --- | --- |
+| [swift-asn1](https://github.com/apple/swift-asn1) | Apache-2.0 |
+| [swift-nio](https://github.com/apple/swift-nio) | Apache-2.0 and [additional notices](Sources/ReiUI/Resources/Licenses/swift-nio.txt) |
+| [swift-atomics](https://github.com/apple/swift-atomics) | Apache-2.0 with Swift exception |
+| [pkgconf](https://github.com/pkgconf/pkgconf) | ISC |
+| [xcodebuild-linux-action-arm64](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64) | MIT |
+
+</details>
