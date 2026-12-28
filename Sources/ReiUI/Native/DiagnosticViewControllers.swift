@@ -151,7 +151,8 @@ final class TrafficViewController: NSViewController {
         split.splitView.autosaveName = "events.native.columns"
         let listItem = NSSplitViewItem(viewController: list)
         listItem.minimumThickness = 230
-        listItem.holdingPriority = NativeUI.paneHoldingPriority
+        // Let the nested event list resize before the workspace sidebar when dragging its divider.
+        listItem.holdingPriority = .init(NativeUI.paneHoldingPriority.rawValue - 10)
         listItem.preferredThicknessFraction = 0.4
         let payloadItem = NSSplitViewItem(viewController: payload)
         payloadItem.minimumThickness = 260

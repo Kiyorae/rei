@@ -283,10 +283,13 @@ struct WorkspaceLayoutTests {
             try expectReadableConversation(workspace)
         }
         let eventsSplit = try #require(workspace.events.children.compactMap { $0 as? NSSplitViewController }.first)
-        for width in [280.0, 360.0] {
+        let eventList = eventsSplit.splitViewItems[0]
+        let sidebarWidth = workspace.sidebar.view.bounds.width
+        for width in [eventList.minimumThickness, 280, 360] {
             try await dragDivider(
-                eventsSplit.splitView, to: width, pane: eventsSplit.splitViewItems[0].viewController.view,
+                eventsSplit.splitView, to: width, pane: eventList.viewController.view,
                 expectedThickness: width, in: window)
+            #expect(abs(workspace.sidebar.view.bounds.width - sidebarWidth) < 1)
         }
 
         let logs = LogConsoleController(log: fixture.environment.appLog)
