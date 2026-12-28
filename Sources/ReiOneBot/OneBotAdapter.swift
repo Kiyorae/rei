@@ -342,7 +342,7 @@ public typealias OneBotAdapter = OneBotProtocolImplementation
 
 /// The app version reported to peers.
 public enum ReiVersion {
-    public static let current = "0.1.0"
+    public static let current = "0.2.0"
 }
 
 private func isInternalFailure(_ error: MediaConversionError) -> Bool {
