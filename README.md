@@ -7,11 +7,14 @@
 > the supported protocols and must not be treated as a complete protocol specification or a
 > production-parity implementation.
 
-Test chatbots locally on macOS without real accounts. Simulate QQ via OneBot V11, OneBot V12,
-Milky, or the QQ Official Bot API. Rei also supports Discord and Feishu. Switch between users
-and inspect the events your bot receives.
+Test chatbots locally on macOS without real accounts. Switch between simulated users, send
+messages, and inspect the events your bot receives. You can also run the same scenarios from
+an MCP client.
 
-[Download for Apple silicon · macOS 26+](https://github.com/Kiyorae/rei/releases) · [Connect NoneBot](docs/nonebot.md) · [Build from source](docs/development.md)
+Rei supports parts of OneBot V11/V12, Milky 1.3, the QQ Official Bot API, Discord v10, and
+Feishu. See [supported operations](docs/client-capabilities.md) for coverage and limitations.
+
+[Download for Apple silicon · macOS 26+](https://github.com/Kiyorae/rei/releases) · [Connect NoneBot](docs/nonebot.md) · [MCP server](docs/mcp.md) · [Build from source](docs/development.md)
 
 <p align="center">
   <a href="docs/screenshots/chat.png"><img src="docs/screenshots/chat.png" width="49%" alt="Group conversation with a pinned chat, message previews, and the floating composer"></a>
@@ -49,7 +52,21 @@ Switch personas in the sidebar to test the same conversation from different acco
 persona has a separate draft in each chat. Open **Conversation Details** (⌥⌘I) to inspect
 members, files, announcements, and highlights where the selected protocol supports them.
 
-[Workspace guide](docs/ui-modernization.md) · [MCP server](docs/mcp.md) · [Demo and development](docs/development.md#demo-mode)
+[Workspace guide](docs/ui-modernization.md) · [Demo and development](docs/development.md#demo-mode)
+
+### Connect a coding agent with MCP
+
+Rei's optional Model Context Protocol (MCP) server gives a coding agent access to your active
+workspace. For example, ask it to create a group, send a message as a test user, and inspect
+the bot's reply and raw events.
+
+1. Open **Rei → Settings… → MCP** and turn on **Local MCP Server**. The default Streamable
+   HTTP endpoint is `http://127.0.0.1:5710/mcp`.
+2. Set an **Access Token** if needed. Rei requires one for non-loopback addresses.
+3. Click **Copy JSON**, then **Save**. Paste the JSON into your client's MCP configuration.
+   If you set a token, replace `<your-access-token>` with its value.
+
+[MCP configuration and available tools](docs/mcp.md)
 
 ### Diagnostics
 
@@ -68,9 +85,6 @@ of reports. [Diagnostic fields and configuration](docs/development.md#sentry-dia
   <a href="docs/screenshots/markdown.png"><img src="docs/screenshots/markdown.png" width="37%" alt="Markdown with a checklist, Swift code, and a table"></a>
 </p>
 </details>
-
-Rei supports parts of OneBot V11/V12, Milky 1.3, QQ Official, Discord v10, and Feishu.
-See [supported operations](docs/client-capabilities.md) for details and limitations.
 
 [Testing](docs/development.md#testing) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
 

@@ -7,18 +7,20 @@ developing and testing chatbots.
 ## Enable in Settings
 
 1. Open **Rei → Settings… → MCP** (⌘,).
-2. Turn on **Enable MCP Server**.
+2. Turn on **Local MCP Server**.
 3. Keep **Host** on `127.0.0.1` and **Port** on `5710` (or choose another available port).
-4. Optionally set an **Access Token** (required as `Authorization: Bearer <token>` on every request).
-5. Click **Save**. Rei starts listening at `http://127.0.0.1:5710/mcp`.
+4. Enter an **Access Token** or click **Generate** to create one. This is optional on loopback.
+5. Under **Client Configuration**, click **Copy JSON**, then **Save** to start the server.
+   With the default settings, Rei listens at `http://127.0.0.1:5710/mcp`.
 
 > [!NOTE]
-> The MCP server is disabled by default. Leaving **Access Token** empty is only intended for
-> loopback (`127.0.0.1`). Set a strong token before binding to a non-loopback address.
+> The MCP server is disabled by default. Rei requires a token for non-loopback addresses.
+> When you set a token, the client must send it with every request.
 
 ## Connect an MCP Client
 
-Configure your MCP client with the Streamable HTTP endpoint:
+Paste the copied JSON into your MCP client's configuration. The default configuration uses
+Streamable HTTP.
 
 ```json
 {
@@ -30,7 +32,9 @@ Configure your MCP client with the Streamable HTTP endpoint:
 }
 ```
 
-If you configured an **Access Token**, add an `Authorization` header:
+If you set an **Access Token**, the copied JSON includes an `Authorization` header with a
+placeholder. Replace `<your-access-token>` with the token. To copy it, reopen **Settings… → MCP**
+and click **Copy** beside **Access Token**.
 
 ```json
 {
@@ -38,7 +42,7 @@ If you configured an **Access Token**, add an `Authorization` header:
     "rei": {
       "url": "http://127.0.0.1:5710/mcp",
       "headers": {
-        "Authorization": "Bearer YOUR_TOKEN"
+        "Authorization": "Bearer <your-access-token>"
       }
     }
   }
