@@ -292,6 +292,7 @@ struct NativeSettingsPresentationTests {
             settings.close()
         }
 
+        let samplesPerPage = 4
         var pageSwitches: [String: [Duration]] = [:]
         var renders: [Duration] = []
         for (appearanceName, appearanceNameValue) in Self.appearances {
@@ -312,16 +313,17 @@ struct NativeSettingsPresentationTests {
                     toolbar.selectedItemIdentifier
                         == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)])
             }
-            for iteration in 0..<12 {
-                let (name, tab) = Self.pages[iteration % Self.pages.count]
-                let start = clock.now
-                settings.select(tab)
-                layoutOffscreen(window)
-                let elapsed = clock.now - start
-                #expect(
-                    toolbar.selectedItemIdentifier
-                        == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)])
-                pageSwitches["\(appearanceName)-\(name)", default: []].append(elapsed)
+            for _ in 0..<samplesPerPage {
+                for (name, tab) in Self.pages {
+                    let start = clock.now
+                    settings.select(tab)
+                    layoutOffscreen(window)
+                    let elapsed = clock.now - start
+                    #expect(
+                        toolbar.selectedItemIdentifier
+                            == settings.toolbarSelectableItemIdentifiers(toolbar)[settingsPageRow(for: tab)])
+                    pageSwitches["\(appearanceName)-\(name)", default: []].append(elapsed)
+                }
             }
             for _ in 0..<5 {
                 let start = clock.now
@@ -345,7 +347,8 @@ struct NativeSettingsPresentationTests {
         #expect(construction.count == 10)
         #expect(firstLayout.count == 10)
         #expect(renders.count == 10)
-        #expect(pageSwitches.values.allSatisfy { $0.count == 4 })
+        #expect(pageSwitches.count == Self.appearances.count * Self.pages.count)
+        #expect(pageSwitches.values.allSatisfy { $0.count == samplesPerPage })
     }
 
     @Test("Settings shows one title and keeps content clear of the titlebar")

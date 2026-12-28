@@ -871,7 +871,7 @@ struct NativeChatPresentationTests {
         #expect(fixture.environment.settings.host == initialHost)
         #expect(fixture.environment.settings.port == initialPort)
         settings.select(.about)
-        #expect(toolbar.selectedItemIdentifier == pages[2])
+        #expect(toolbar.selectedItemIdentifier == NSToolbarItem.Identifier("settings.about"))
         let done = try #require(descendants(ActionButton.self, in: content).first { $0.title == "Done" })
         try activate(done)
         #expect(fixture.environment.settings.host == initialHost)
