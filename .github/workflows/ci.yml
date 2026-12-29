@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      run_macos_tests:
+        description: Run full AppKit/component tests on a self-hosted macOS arm64 runner
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -116,11 +121,13 @@ jobs:
           retention-days: 14
 
   macos-tests:
-    name: Tests / arm64
-    runs-on: xcode-27
+    name: Tests (Self-Hosted macOS) / arm64
+    if: >-
+      vars.REI_SELF_HOSTED_MACOS_TESTS == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_macos_tests == true)
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       TASK: test-cached
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,7 +180,11 @@ jobs:
           LINUX_RESULT: ${{ needs.linux-checks.result }}
           MACOS_RESULT: ${{ needs.macos-tests.result }}
         run: |
-          if [[ "$LINUX_RESULT" != success || "$MACOS_RESULT" != success ]]; then
-            echo "::error::At least one required CI task did not succeed (linux=$LINUX_RESULT, macos=$MACOS_RESULT)."
+          if [[ "$LINUX_RESULT" != success ]]; then
+            echo "::error::Linux CI checks did not succeed (linux=$LINUX_RESULT)."
+            exit 1
+          fi
+          if [[ "$MACOS_RESULT" != success && "$MACOS_RESULT" != skipped ]]; then
+            echo "::error::Self-hosted macOS tests did not succeed (macos=$MACOS_RESULT)."
             exit 1
           fi
