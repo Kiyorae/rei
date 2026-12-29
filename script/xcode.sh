@@ -41,6 +41,10 @@ if [ -n "${REI_SOURCE_PACKAGES_DIR:-}" ]; then
         -skipMacroValidation -skipPackagePluginValidation "$@"
 fi
 
+if [ -n "${REI_XCODE_JOBS:-}" ]; then
+    set -- -jobs "$REI_XCODE_JOBS" "$@"
+fi
+
 exec xcodebuild -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile \
     -xcconfig "$root/Configuration/CompilationCache.xcconfig" \
     "REI_WORKTREE_ROOT=$root" "REI_DERIVED_DATA=$derived" \

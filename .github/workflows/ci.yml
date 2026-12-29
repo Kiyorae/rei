@@ -64,7 +64,7 @@ jobs:
             export REI_SOURCE_PACKAGES_DIR=/work/SourcePackages
             export REI_ALLOW_UNSIGNED_MEDIA_TOOLS=1
             # Limit concurrent CAS mappings in the headless Xcode guest.
-            export CACHE_BUILD_JOBS=2
+            export REI_XCODE_JOBS=2
             export REI_CAS_PATH=/work/workspace/.build/cas
             if [ "${{ matrix.task }}" = "quality" ]; then
               xcodebuild -version

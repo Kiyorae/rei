@@ -39,10 +39,6 @@ case "${CACHE_PRODUCT:-app}" in
     *) echo 'CACHE_PRODUCT must be app or tests.' >&2; exit 2 ;;
 esac
 
-if [[ -n "${CACHE_BUILD_JOBS:-}" ]]; then
-    action+=(-jobs "$CACHE_BUILD_JOBS")
-fi
-
 worktrees=()
 cleanup() {
     for tree in "${worktrees[@]}"; do
