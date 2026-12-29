@@ -36,22 +36,23 @@ fi
 if [[ "$(uname -s)" == Darwin ]]; then
     "$(dirname "$0")/verify-app-architecture.sh" "$app_path"
 elif command -v lipo >/dev/null 2>&1; then
-    executable=$(extract_plist_key "$info_plist" CFBundleExecutable)
-    for binary in "$app_path/Contents/MacOS/$executable" "$app_path/Contents/MacOS/ffmpeg"; do
-        archs=$(lipo -archs "$binary")
-        if [[ "$archs" != arm64 ]]; then
-            echo "Expected arm64 only for $binary, found: $archs" >&2
+    verify_arm64() {
+        local archs
+        archs=$(lipo -archs "$1")
+        # LLVM lipo can print a trailing space after the architecture.
+        if [[ ! "$archs" =~ ^[[:space:]]*arm64[[:space:]]*$ ]]; then
+            echo "Expected arm64 only for $1, found: $archs" >&2
             exit 65
         fi
+    }
+    executable=$(extract_plist_key "$info_plist" CFBundleExecutable)
+    for binary in "$app_path/Contents/MacOS/$executable" "$app_path/Contents/MacOS/ffmpeg"; do
+        verify_arm64 "$binary"
     done
     for framework in "$app_path/Contents/Frameworks/"*.framework; do
         [[ -d "$framework" ]] || continue
         fw_exec=$(extract_plist_key "$framework/Resources/Info.plist" CFBundleExecutable)
-        archs=$(lipo -archs "$framework/$fw_exec")
-        if [[ "$archs" != arm64 ]]; then
-            echo "Expected arm64 only for $framework/$fw_exec, found: $archs" >&2
-            exit 65
-        fi
+        verify_arm64 "$framework/$fw_exec"
     done
 fi
 

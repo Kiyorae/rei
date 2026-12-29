@@ -39,6 +39,10 @@ case "${CACHE_PRODUCT:-app}" in
     *) echo 'CACHE_PRODUCT must be app or tests.' >&2; exit 2 ;;
 esac
 
+if [[ -n "${CACHE_BUILD_JOBS:-}" ]]; then
+    action+=(-jobs "$CACHE_BUILD_JOBS")
+fi
+
 worktrees=()
 cleanup() {
     for tree in "${worktrees[@]}"; do
@@ -85,7 +89,11 @@ build_tree() {
         "$tree/script/xcode.sh" "${action[@]}" -configuration "$configuration" \
         -destination "$destination" \
         ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
-        > "$log" 2>&1 || { tail -40 "$log" >&2; exit 1; }
+        > "$log" 2>&1 || {
+            grep -E 'error:|CAS operation failed|Cannot allocate memory' "$log" | tail -20 >&2 || true
+            tail -40 "$log" >&2
+            exit 1
+        }
 }
 
 ./script/build_media_tools.sh
