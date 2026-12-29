@@ -9,6 +9,7 @@ final class AboutViewController: NSViewController {
 
     private let environment: AppEnvironment
     private var licenseWindow: NSWindowController?
+    private var privacyWindow: NSWindowController?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -39,10 +40,19 @@ final class AboutViewController: NSViewController {
         let crashReporting = NSButton(
             checkboxWithTitle: "Send diagnostics to Sentry", target: self, action: #selector(crashReportingChanged(_:)))
         crashReporting.state = SentryReporting.isEnabled ? .on : .off
-        let privacyCopy = SettingsForm.supportingLabel(
-            "Includes crashes, error categories, and startup timings. Conversations and credentials stay private.",
-            size: 11)
-        sections.append(SettingsForm.section("Privacy", [crashReporting], footer: privacyCopy))
+        let privacyDetails = ActionButton("Privacy Details…", symbol: "hand.raised") { [weak self] in
+            self?.showSentryPrivacyDetails()
+        }
+        privacyDetails.bezelStyle = .push
+        privacyDetails.setAccessibilityLabel("View Sentry Privacy and Redaction Details")
+        let toggleRow = NativeUI.row([crashReporting, NativeUI.spacer(), privacyDetails])
+        toggleRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        var privacyRows: [NSView] = [toggleRow]
+        for section in SentryPrivacyManifest.summarySections {
+            privacyRows.append(privacySummaryRow(section))
+        }
+        let privacyCopy = SettingsForm.supportingLabel(SentryPrivacyManifest.footerNote, size: 11)
+        sections.append(SettingsForm.section("Privacy", privacyRows, footer: privacyCopy))
         if let url = environment.store.fileURL {
             let row = NativeUI.row([
                 NativeUI.label("Conversation data"), NativeUI.spacer(),
@@ -130,6 +140,36 @@ final class AboutViewController: NSViewController {
             label.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
         }
         return column
+    }
+
+    private func privacySummaryRow(_ section: SentryPrivacyManifest.Section) -> NSView {
+        let heading = NativeUI.label(section.title)
+        heading.font = .systemFont(ofSize: 12, weight: .semibold)
+        var labels: [NSView] = [heading]
+        for item in section.items {
+            labels.append(supportingLabel("• " + item, style: .caption1))
+        }
+        let row = NativeUI.row([textColumn(labels, spacing: 3)])
+        row.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        return row
+    }
+
+    private func showSentryPrivacyDetails() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 560), styleMask: [.titled, .closable, .resizable],
+            backing: .buffered, defer: false)
+        window.title = "Sentry Privacy & Redaction Manifest"
+        window.isReleasedWhenClosed = false
+        let scroll = NSTextView.scrollableTextView()
+        let editor = scroll.documentView as! NSTextView
+        editor.string = SentryPrivacyManifest.formattedDocument
+        editor.isEditable = false
+        editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        editor.textContainerInset = NSSize(width: 18, height: 18)
+        window.contentView = scroll
+        window.center()
+        privacyWindow = NSWindowController(window: window)
+        privacyWindow?.showWindow(nil)
     }
 
     private func showLicense(_ component: ComponentAcknowledgement) {

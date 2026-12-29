@@ -97,4 +97,114 @@ struct SentryReportingTests {
         #expect((clean.sdk?["settings"] as? [String: String]) == ["infer_ip": "never"])
         #expect(clean.exceptions?.first?.stacktrace?.frames.first?.instructionAddress == "0x1234")
     }
+
+    @Test func performanceTransactionsOnlyKeepAllowlistedFields() throws {
+        let options = SentryReporting.options()
+        let beforeSend = try #require(options.beforeSend)
+        let beforeSendSpan = try #require(options.beforeSendSpan)
+
+        let traceID = String(repeating: "a", count: 32)
+        let spanID = String(repeating: "b", count: 16)
+
+        let transaction = Event(level: .info)
+        transaction.type = "transaction"
+        transaction.transaction = SentryReporting.TraceOperation.mcpToolCall.rawValue
+        transaction.startTimestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        transaction.timestamp = Date(timeIntervalSince1970: 1_700_000_001)
+        transaction.context = [
+            "trace": [
+                "trace_id": traceID,
+                "span_id": spanID,
+                "op": "private",
+                "status": "ok",
+                "description": "private",
+                "data": ["secret": "private"],
+            ],
+            "device": ["name": "private"],
+        ]
+        transaction.tags = [
+            "protocol": AppLogProtocol.oneBotV11.rawValue,
+            "transport": AppLogTransport.webSocketServer.rawValue,
+            "scene": SentryReporting.TraceScene.group.rawValue,
+            "workspace.mode": SentryReporting.TraceWorkspaceMode.standard.rawValue,
+            "mcp.tool": SentryReporting.TraceMCPTool.sendMessage.rawValue,
+            "outcome": SentryReporting.TraceOutcome.ok.rawValue,
+            "account": "private",
+            "token": "secret",
+        ]
+        transaction.user = User(userId: "private")
+        transaction.request = SentryRequest()
+        transaction.request?.url = "https://private.invalid/?access_token=secret"
+        transaction.breadcrumbs = [Breadcrumb(level: .info, category: "private")]
+        transaction.extra = ["body": "private"]
+
+        let clean = try #require(beforeSend(transaction))
+        let serialized = clean.serialize()
+        let data = try JSONSerialization.data(withJSONObject: serialized)
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(!text.contains("private") && !text.contains("secret"))
+        #expect(clean.type == "transaction")
+        #expect(clean.transaction == "mcp.tool.call")
+        let trace = try #require(clean.context?["trace"] as? [String: String])
+        #expect(
+            trace == [
+                "trace_id": traceID,
+                "span_id": spanID,
+                "op": "mcp.tool.call",
+                "status": "ok",
+            ])
+        #expect(
+            clean.tags == [
+                "protocol": "oneBotV11",
+                "transport": "webSocketServer",
+                "scene": "group",
+                "workspace.mode": "standard",
+                "mcp.tool": "send_message",
+                "outcome": "ok",
+            ])
+
+        // Reject invalid enum values and untrusted status strings.
+        let tainted = Event(level: .info)
+        tainted.type = "transaction"
+        tainted.transaction = SentryReporting.TraceOperation.sessionStart.rawValue
+        tainted.context = [
+            "trace": [
+                "trace_id": traceID,
+                "span_id": spanID,
+                "op": "session.start",
+                "status": "private",
+            ]
+        ]
+        tainted.tags = [
+            "protocol": "private",
+            "mcp.tool": "private",
+            "outcome": "private",
+        ]
+        let cleanTainted = try #require(beforeSend(tainted))
+        let taintedTrace = try #require(cleanTainted.context?["trace"] as? [String: String])
+        #expect(taintedTrace["status"] == nil)
+        #expect(cleanTainted.tags == nil)
+
+        // Drop unknown transaction names completely.
+        let unknown = Event(level: .info)
+        unknown.type = "transaction"
+        unknown.transaction = "private.operation"
+        unknown.context = ["trace": ["trace_id": traceID, "span_id": spanID]]
+        #expect(beforeSend(unknown) == nil)
+
+        // Drop arbitrary child spans.
+        let span = SentrySDK.startTransaction(name: "private", operation: "private")
+        #expect(beforeSendSpan(span) == nil)
+    }
+
+    @Test func privacyManifestDocumentsAllTraceOperationsAndRedactions() {
+        #expect(SentryPrivacyManifest.summarySections.count == 2)
+        let document = SentryPrivacyManifest.formattedDocument
+        for operation in SentryReporting.TraceOperation.allCases {
+            #expect(document.contains(operation.rawValue))
+        }
+        #expect(document.contains("infer_ip"))
+        #expect(document.contains("beforeSendSpan"))
+        #expect(document.contains("4512661551054848"))
+    }
 }
