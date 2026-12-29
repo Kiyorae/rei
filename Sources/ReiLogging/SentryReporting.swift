@@ -31,15 +31,137 @@ public enum SentryReporting {
         if SentrySDK.isEnabled { SentrySDK.close() }
     }
 
-    package enum Startup: String {
-        case workspace = "workspace.open"
-        case session = "session.start"
+    package enum TraceOperation: String, CaseIterable, Sendable {
+        case workspaceOpen = "workspace.open"
+        case sessionStart = "session.start"
+        case chatLoad = "chat.load"
+        case messageSend = "message.send"
+        case mcpStart = "mcp.start"
+        case mcpToolCall = "mcp.tool.call"
     }
 
-    @MainActor package static func begin(_ startup: Startup) -> () -> Void {
-        guard SentrySDK.isEnabled else { return {} }
-        let trace = SentrySDK.startTransaction(name: startup.rawValue, operation: startup.rawValue, bindToScope: false)
-        return { trace.finish() }
+    package enum TraceOutcome: String, CaseIterable, Sendable {
+        case ok
+        case cancelled
+        case error
+
+        var spanStatus: SentrySpanStatus {
+            switch self {
+            case .ok: .ok
+            case .cancelled: .cancelled
+            case .error: .internalError
+            }
+        }
+    }
+
+    package enum TraceScene: String, CaseIterable, Sendable {
+        case group
+        case friend
+        case temp
+    }
+
+    package enum TraceWorkspaceMode: String, CaseIterable, Sendable {
+        case standard
+        case demo
+    }
+
+    package enum TraceMCPTool: String, CaseIterable, Sendable {
+        case getStatus = "get_status"
+        case connect
+        case disconnect
+        case listPersonas = "list_personas"
+        case createPersona = "create_persona"
+        case setActivePersona = "set_active_persona"
+        case listConversations = "list_conversations"
+        case createGroup = "create_group"
+        case sendMessage = "send_message"
+        case getMessages = "get_messages"
+        case getRawEvents = "get_raw_events"
+    }
+
+    package struct TraceTags: Sendable, Equatable {
+        package var protocolKind: AppLogProtocol?
+        package var transportKind: AppLogTransport?
+        package var scene: TraceScene?
+        package var workspaceMode: TraceWorkspaceMode?
+        package var mcpTool: TraceMCPTool?
+
+        package init(
+            protocolKind: AppLogProtocol? = nil,
+            transportKind: AppLogTransport? = nil,
+            scene: TraceScene? = nil,
+            workspaceMode: TraceWorkspaceMode? = nil,
+            mcpTool: TraceMCPTool? = nil
+        ) {
+            self.protocolKind = protocolKind
+            self.transportKind = transportKind
+            self.scene = scene
+            self.workspaceMode = workspaceMode
+            self.mcpTool = mcpTool
+        }
+
+        var dictionary: [String: String] {
+            var values: [String: String] = [:]
+            if let protocolKind { values["protocol"] = protocolKind.rawValue }
+            if let transportKind { values["transport"] = transportKind.rawValue }
+            if let scene { values["scene"] = scene.rawValue }
+            if let workspaceMode { values["workspace.mode"] = workspaceMode.rawValue }
+            if let mcpTool { values["mcp.tool"] = mcpTool.rawValue }
+            return values
+        }
+    }
+
+    private struct SpanBox: @unchecked Sendable {
+        let span: Span
+    }
+
+    package final class TraceHandle: Sendable {
+        private let state: Mutex<SpanBox?>
+
+        fileprivate init(_ span: Span?) {
+            self.state = Mutex(span.map(SpanBox.init))
+        }
+
+        package func finish(_ outcome: TraceOutcome = .ok) {
+            let active = state.withLock { current -> SpanBox? in
+                defer { current = nil }
+                return current
+            }
+            guard let active else { return }
+            active.span.setTag(value: outcome.rawValue, key: "outcome")
+            active.span.finish(status: outcome.spanStatus)
+        }
+    }
+
+    package static func begin(_ operation: TraceOperation, tags: TraceTags = .init()) -> TraceHandle {
+        guard SentrySDK.isEnabled else { return TraceHandle(nil) }
+        let trace = SentrySDK.startTransaction(
+            name: operation.rawValue, operation: operation.rawValue, bindToScope: false
+        )
+        for (key, value) in tags.dictionary {
+            trace.setTag(value: value, key: key)
+        }
+        return TraceHandle(trace)
+    }
+
+    package static func measure<T>(
+        _ operation: TraceOperation,
+        tags: TraceTags = .init(),
+        isolation: isolated (any Actor)? = #isolation,
+        body: () async throws -> T
+    ) async rethrows -> T {
+        let trace = begin(operation, tags: tags)
+        do {
+            let result = try await body()
+            trace.finish(.ok)
+            return result
+        } catch is CancellationError {
+            trace.finish(.cancelled)
+            throw CancellationError()
+        } catch {
+            trace.finish(.error)
+            throw error
+        }
     }
 
     static func options() -> Options {
@@ -67,6 +189,7 @@ public enum SentryReporting {
         options.enableNetworkBreadcrumbs = false
         options.maxBreadcrumbs = 0
         options.beforeBreadcrumb = { _ in nil }
+        options.beforeSendSpan = { _ in nil }
         options.beforeSendLog = { log in
             guard AppLogCategory(rawValue: log.body) != nil else { return nil }
             // SDK enrichment can include a device or user identifier.
@@ -112,15 +235,30 @@ public enum SentryReporting {
         if source.type == "transaction" {
             // Sentry exposes the transaction name and root span only in the serialized event.
             let data = source.serialize()
-            guard let name = data["transaction"] as? String, let startup = Startup(rawValue: name),
+            guard let name = data["transaction"] as? String, let operation = TraceOperation(rawValue: name),
                 let context = data["contexts"] as? [String: Any], let trace = context["trace"] as? [String: Any],
                 let traceID = trace["trace_id"] as? String, traceID.count == 32, traceID.allSatisfy(\.isHexDigit),
                 let spanID = trace["span_id"] as? String, spanID.count == 16, spanID.allSatisfy(\.isHexDigit)
             else { return nil }
+            var traceContext: [String: String] = [
+                "trace_id": traceID,
+                "span_id": spanID,
+                "op": operation.rawValue,
+            ]
+            if let status = trace["status"] as? String,
+                ["ok", "cancelled", "internal_error"].contains(status)
+            {
+                traceContext["status"] = status
+            }
             clean.type = "transaction"
-            clean.transaction = startup.rawValue
+            clean.transaction = operation.rawValue
             clean.startTimestamp = source.startTimestamp
-            clean.context = ["trace": ["trace_id": traceID, "span_id": spanID, "op": startup.rawValue]]
+            clean.context = ["trace": traceContext]
+            let rawTags = (data["tags"] as? [String: String]) ?? source.tags
+            let cleanTags = allowedTransactionTags(rawTags)
+            if !cleanTags.isEmpty {
+                clean.tags = cleanTags
+            }
             return clean
         }
         if let report = source as? ReiFailureEvent {
@@ -171,6 +309,30 @@ public enum SentryReporting {
             result.imageVmAddress = address(image.imageVmAddress)
             result.imageSize = image.imageSize
             return result
+        }
+        return clean
+    }
+
+    private static func allowedTransactionTags(_ tags: [String: String]?) -> [String: String] {
+        guard let tags else { return [:] }
+        var clean: [String: String] = [:]
+        if let value = tags["protocol"], AppLogProtocol(rawValue: value) != nil {
+            clean["protocol"] = value
+        }
+        if let value = tags["transport"], AppLogTransport(rawValue: value) != nil {
+            clean["transport"] = value
+        }
+        if let value = tags["scene"], TraceScene(rawValue: value) != nil {
+            clean["scene"] = value
+        }
+        if let value = tags["workspace.mode"], TraceWorkspaceMode(rawValue: value) != nil {
+            clean["workspace.mode"] = value
+        }
+        if let value = tags["mcp.tool"], TraceMCPTool(rawValue: value) != nil {
+            clean["mcp.tool"] = value
+        }
+        if let value = tags["outcome"], TraceOutcome(rawValue: value) != nil {
+            clean["outcome"] = value
         }
         return clean
     }

@@ -217,10 +217,14 @@ public final class AppEnvironment: Sendable {
         }
     }
 
+    private var chatLoadTrace: SentryReporting.TraceHandle?
+
     /// Watches the selected conversation. Replaces any previous watch, since only
     /// one chat is visible at a time.
     public func selectChat(_ chat: Chat?) {
         guard selectedChat != chat else { return }
+        chatLoadTrace?.finish(.cancelled)
+        chatLoadTrace = nil
         messageReveal = nil
         selectedChat = chat
         chatObservation?.cancel()
@@ -231,11 +235,19 @@ public final class AppEnvironment: Sendable {
             appLog.record(.operationCompleted(.closeChat))
             return
         }
+        let loadTrace = SentryReporting.begin(.chatLoad, tags: .init(scene: chat.scene.traceScene))
+        chatLoadTrace = loadTrace
         appLog.record(.operationCompleted(.selectChat))
         chatObservation = observe(store.observeMessages(in: chat)) { [weak self] value in
-            guard self?.selectedChat == chat else { return }
-            self?.messages = value
-            self?.isLoadingMessages = false
+            guard let self, self.selectedChat == chat else { return }
+            self.messages = value
+            if self.isLoadingMessages {
+                self.isLoadingMessages = false
+                loadTrace.finish(.ok)
+                if self.chatLoadTrace === loadTrace {
+                    self.chatLoadTrace = nil
+                }
+            }
         }
         if chat.scene == .group {
             memberObservation = observe(store.observeMembers(groupID: chat.peerID)) { [weak self] value in
@@ -508,43 +520,49 @@ public final class AppEnvironment: Sendable {
         in chat: Chat,
         as senderID: User.ID
     ) async throws -> Message {
+        let traceTags = SentryReporting.TraceTags(
+            protocolKind: activeProtocolChoice?.appLogProtocol,
+            scene: chat.scene.traceScene
+        )
         do {
-            let stored = try await performThrowing(.sendMessage) {
-                guard !self.isChangingBotIdentity else {
-                    throw PlatformError.notPermitted(
-                        "Wait for the bot account change to finish reconnecting"
-                    )
-                }
-                guard chat.selfID == self.botUserID else {
-                    throw PlatformError.notPermitted(
-                        "The selected conversation belongs to a different bot account"
-                    )
-                }
-                if self.session != nil {
-                    guard self.sessionState.acceptsOperatorEvents else {
+            let stored = try await SentryReporting.measure(.messageSend, tags: traceTags) {
+                try await performThrowing(.sendMessage) {
+                    guard !self.isChangingBotIdentity else {
                         throw PlatformError.notPermitted(
-                            "Wait for the protocol service or bot framework connection before sending"
+                            "Wait for the bot account change to finish reconnecting"
                         )
                     }
-                } else if case .failed = self.sessionState {
-                    throw PlatformError.notPermitted(
-                        "Reconnect the bot framework before sending"
+                    guard chat.selfID == self.botUserID else {
+                        throw PlatformError.notPermitted(
+                            "The selected conversation belongs to a different bot account"
+                        )
+                    }
+                    if self.session != nil {
+                        guard self.sessionState.acceptsOperatorEvents else {
+                            throw PlatformError.notPermitted(
+                                "Wait for the protocol service or bot framework connection before sending"
+                            )
+                        }
+                    } else if case .failed = self.sessionState {
+                        throw PlatformError.notPermitted(
+                            "Reconnect the bot framework before sending"
+                        )
+                    }
+                    if let activeBotUserID = self.activeBotUserID,
+                        activeBotUserID != chat.selfID
+                    {
+                        throw PlatformError.notPermitted(
+                            "The live connection belongs to a different bot account; reconnect first"
+                        )
+                    }
+                    return try await self.platform.sendMessage(
+                        scene: chat.scene,
+                        peerID: chat.peerID,
+                        senderID: senderID,
+                        selfID: chat.selfID,
+                        content: content
                     )
                 }
-                if let activeBotUserID = self.activeBotUserID,
-                    activeBotUserID != chat.selfID
-                {
-                    throw PlatformError.notPermitted(
-                        "The live connection belongs to a different bot account; reconnect first"
-                    )
-                }
-                return try await self.platform.sendMessage(
-                    scene: chat.scene,
-                    peerID: chat.peerID,
-                    senderID: senderID,
-                    selfID: chat.selfID,
-                    content: content
-                )
             }
             lastError = nil
             return stored
@@ -942,21 +960,30 @@ public final class AppEnvironment: Sendable {
             },
         ]
 
+        let sessionTrace = SentryReporting.begin(
+            .sessionStart,
+            tags: .init(
+                protocolKind: protocolChoice.appLogProtocol,
+                transportKind: connectionSettings.transport.appLogTransport
+            )
+        )
         do {
-            let finish = SentryReporting.begin(.session)
-            defer { finish() }
             try await session.start()
             guard isCurrent(session, generation: generation) else {
+                sessionTrace.finish(.cancelled)
                 await session.stop()
                 return false
             }
+            sessionTrace.finish(.ok)
             lastError = nil
             return true
         } catch {
             guard isCurrent(session, generation: generation) else {
+                sessionTrace.finish(.cancelled)
                 await session.stop()
                 return false
             }
+            sessionTrace.finish(error is CancellationError ? .cancelled : .error)
             for task in sessionObservationTasks { task.cancel() }
             sessionObservationTasks.removeAll()
             await session.stop()
@@ -1058,21 +1085,26 @@ public final class AppEnvironment: Sendable {
         let server = ReiMCPServer(workspace: self)
         mcpServer = server
 
+        let mcpTrace = SentryReporting.begin(.mcpStart)
         do {
             let boundPort = try await server.start(settings: currentSettings)
             guard generation == mcpGeneration, mcpServer === server else {
+                mcpTrace.finish(.cancelled)
                 await server.stop()
                 return false
             }
+            mcpTrace.finish(.ok)
             let host = currentSettings.host.trimmingCharacters(in: .whitespacesAndNewlines)
             mcpServerState = .running(host: host.isEmpty ? MCPSettings.defaultHost : host, port: boundPort)
             appLog.record(.operationCompleted(.startMCPServer))
             return true
         } catch {
             guard generation == mcpGeneration else {
+                mcpTrace.finish(.cancelled)
                 await server.stop()
                 return false
             }
+            mcpTrace.finish(error is CancellationError ? .cancelled : .error)
             await server.stop()
             mcpServer = nil
             mcpServerState = .failed(error.localizedDescription)
@@ -1353,6 +1385,16 @@ struct MessageReveal: Equatable {
     let id = UUID()
     let chat: Chat
     let messageID: Message.ID
+}
+
+extension ChatScene {
+    fileprivate var traceScene: SentryReporting.TraceScene {
+        switch self {
+        case .group: .group
+        case .friend: .friend
+        case .temp: .temp
+        }
+    }
 }
 
 extension ProtocolChoice {

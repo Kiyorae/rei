@@ -1,6 +1,7 @@
 import Foundation
 import MCP
 import ReiCore
+import ReiLogging
 import ReiProtocol
 
 enum ReiMCPTools {
@@ -26,7 +27,7 @@ enum ReiMCPTools {
             title: "Get Workspace Status",
             annotations: [.readOnly, .closedWorld]
         )
-        await server.addTool(getStatus) { _, _ in
+        await addTracedTool(getStatus, kind: .getStatus, on: server) { _ in
             let snapshot = await workspace.mcpStatusSnapshot()
             return try encodeResult(snapshot)
         }
@@ -42,7 +43,7 @@ enum ReiMCPTools {
             title: "Connect Protocol Session",
             annotations: [.nonDestructive, .openWorld]
         )
-        await server.addTool(connect) { _, _ in
+        await addTracedTool(connect, kind: .connect, on: server) { _ in
             let snapshot = await workspace.mcpConnect()
             return try encodeResult(snapshot)
         }
@@ -58,7 +59,7 @@ enum ReiMCPTools {
             title: "Disconnect Protocol Session",
             annotations: [.nonDestructive, .idempotent, .closedWorld]
         )
-        await server.addTool(disconnect) { _, _ in
+        await addTracedTool(disconnect, kind: .disconnect, on: server) { _ in
             let snapshot = await workspace.mcpDisconnect()
             return try encodeResult(snapshot)
         }
@@ -78,7 +79,7 @@ enum ReiMCPTools {
             title: "List Personas",
             annotations: [.readOnly, .closedWorld]
         )
-        await server.addTool(listPersonas) { _, _ in
+        await addTracedTool(listPersonas, kind: .listPersonas, on: server) { _ in
             let personas = await workspace.mcpListPersonas()
             return try encodeResult(["personas": personas])
         }
@@ -103,7 +104,7 @@ enum ReiMCPTools {
             title: "Create Persona",
             annotations: [.nonDestructive, .closedWorld]
         )
-        await server.addTool(createPersona) { arguments, _ in
+        await addTracedTool(createPersona, kind: .createPersona, on: server) { arguments in
             guard let name = arguments["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
                 !name.isEmpty
             else {
@@ -137,7 +138,7 @@ enum ReiMCPTools {
             title: "Set Active Persona",
             annotations: [.nonDestructive, .idempotent, .closedWorld]
         )
-        await server.addTool(setActivePersona) { arguments, _ in
+        await addTracedTool(setActivePersona, kind: .setActivePersona, on: server) { arguments in
             guard let userID = arguments["user_id"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
                 !userID.isEmpty
             else {
@@ -162,7 +163,7 @@ enum ReiMCPTools {
             title: "List Conversations",
             annotations: [.readOnly, .closedWorld]
         )
-        await server.addTool(listConversations) { _, _ in
+        await addTracedTool(listConversations, kind: .listConversations, on: server) { _ in
             let conversations = await workspace.mcpListConversations()
             return try encodeResult(["conversations": conversations])
         }
@@ -185,7 +186,7 @@ enum ReiMCPTools {
             title: "Create Group",
             annotations: [.nonDestructive, .closedWorld]
         )
-        await server.addTool(createGroup) { arguments, _ in
+        await addTracedTool(createGroup, kind: .createGroup, on: server) { arguments in
             guard let name = arguments["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
                 !name.isEmpty
             else {
@@ -237,7 +238,7 @@ enum ReiMCPTools {
             title: "Send Message",
             annotations: [.nonDestructive, .openWorld]
         )
-        await server.addTool(sendMessage) { arguments, _ in
+        await addTracedTool(sendMessage, kind: .sendMessage, on: server) { arguments in
             guard let text = arguments["text"]?.stringValue else {
                 throw ReiMCPWorkspaceError.invalidParameter("Missing required string argument: text")
             }
@@ -295,7 +296,7 @@ enum ReiMCPTools {
             title: "Get Messages",
             annotations: [.readOnly, .closedWorld]
         )
-        await server.addTool(getMessages) { arguments, _ in
+        await addTracedTool(getMessages, kind: .getMessages, on: server) { arguments in
             let scene = try parseOptionalScene(arguments["scene"]?.stringValue)
             let peerID = arguments["peer_id"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let limit = min(max(arguments["limit"]?.intValue ?? 20, 1), 200)
@@ -347,7 +348,7 @@ enum ReiMCPTools {
             title: "Get Raw Events",
             annotations: [.readOnly, .closedWorld]
         )
-        await server.addTool(getRawEvents) { arguments, _ in
+        await addTracedTool(getRawEvents, kind: .getRawEvents, on: server) { arguments in
             let direction = arguments["direction"]?.stringValue
             if let direction, !["all", "inbound_call", "outbound_event", "reply"].contains(direction) {
                 throw ReiMCPWorkspaceError.invalidParameter(
@@ -366,6 +367,19 @@ enum ReiMCPTools {
     }
 
     // MARK: - Helpers
+
+    private static func addTracedTool(
+        _ tool: Tool,
+        kind: SentryReporting.TraceMCPTool,
+        on server: Server,
+        handler: @escaping @Sendable ([String: Value]) async throws -> CallTool.Result
+    ) async {
+        await server.addTool(tool) { arguments, _ in
+            try await SentryReporting.measure(.mcpToolCall, tags: .init(mcpTool: kind)) {
+                try await handler(arguments)
+            }
+        }
+    }
 
     private static func parseOptionalScene(_ raw: String?) throws -> ChatScene? {
         guard let raw, !raw.isEmpty else { return nil }

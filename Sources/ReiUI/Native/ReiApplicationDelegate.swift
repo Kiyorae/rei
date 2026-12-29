@@ -46,8 +46,12 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
     }
 
     private func openWorkspace(demoMode: Bool, preserveFrame: Bool) throws {
-        let finish = SentryReporting.begin(.workspace)
-        defer { finish() }
+        let trace = SentryReporting.begin(
+            .workspaceOpen,
+            tags: .init(workspaceMode: demoMode ? .demo : .standard)
+        )
+        var outcome: SentryReporting.TraceOutcome = .error
+        defer { trace.finish(outcome) }
         let previousWorkspace = workspace
         let previousEnvironment = previousWorkspace?.environment
         let previousWindow = previousWorkspace?.window
@@ -89,6 +93,7 @@ public final class ReiApplicationDelegate: NSObject, NSApplicationDelegate, NSMe
             }
         }
         if let showcase { demoTask = Task { await showcase.run() } }
+        outcome = .ok
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

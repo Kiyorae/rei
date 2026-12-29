@@ -300,9 +300,12 @@ The raw traffic inspector and exported log files stay local. The default Sentry 
 scrubbing rule `[Remove] [Anything] from [$user.geo.**]`. Configure both settings if you switch
 projects. [Sentry server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/#geographic-information)
 
-The only performance traces are `workspace.open` and `session.start`. Debug builds sample all of them
-in `development`. Release builds sample 10% in `production`. Sentry derives the release from the app
-bundle version and build number. The [release workflow](../RELEASING.md#repository-configuration)
+Performance traces cover `workspace.open`, `session.start`, `chat.load`, `message.send`,
+`mcp.start`, and `mcp.tool.call`. Transactions only retain allowlisted trace metadata (`op`,
+`status`) and closed-enum tags (`protocol`, `transport`, `scene`, `workspace.mode`, `mcp.tool`,
+and `outcome`); arbitrary child spans and free-form tags are dropped. Debug builds sample all of
+them in `development`. Release builds sample 10% in `production`. Sentry derives the release from
+the app bundle version and build number. The [release workflow](../RELEASING.md#repository-configuration)
 uploads the matching dSYM for native crash symbolication when its Sentry token is configured.
 
 ## Releases
