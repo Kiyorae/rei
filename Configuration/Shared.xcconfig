@@ -5,8 +5,8 @@ REI_DERIVED_DATA = $(REI_DEFAULT_DERIVED_DATA:standardizepath)
 REI_CAS_PATH = $(HOME)/Library/Developer/Xcode/CompilationCache.noindex
 
 // Release metadata shared by every application configuration.
-CURRENT_PROJECT_VERSION = 2
-MARKETING_VERSION = 0.2.0
+CURRENT_PROJECT_VERSION = 3
+MARKETING_VERSION = 0.2.1
 
 ARCHS = arm64
 ONLY_ACTIVE_ARCH[config=Release] = NO

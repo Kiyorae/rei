@@ -206,7 +206,7 @@ jobs:
           [[ -f "$ZIP" && ! -L "$ZIP" && -f SHA256SUMS && ! -L SHA256SUMS ]]
           sha256sum "$ZIP" | cmp - SHA256SUMS
           python3 - <<'PYTHON'
-          import os, plistlib, zipfile
+          import os, plistlib, stat, zipfile
           with zipfile.ZipFile(os.environ["ZIP"]) as archive:
               if archive.testzip() or len(archive.namelist()) != len(set(archive.namelist())):
                   raise SystemExit("Damaged ZIP or duplicate entries")
@@ -219,6 +219,19 @@ jobs:
               }
               if any(info.get(key) != value for key, value in expected.items()):
                   raise SystemExit("Unexpected bundle metadata")
+              framework = "Rei.app/Contents/Frameworks/Sentry.framework/"
+              links = {
+                  "Versions/Current": b"A",
+                  "Resources": b"Versions/Current/Resources",
+                  "Sentry": b"Versions/Current/Sentry",
+              }
+              for path, target in links.items():
+                  entry = archive.getinfo(framework + path)
+                  if not stat.S_ISLNK(entry.external_attr >> 16) or archive.read(entry) != target:
+                      raise SystemExit(f"Invalid Sentry.framework link: {path}")
+              archive.getinfo(framework + "Versions/A/Resources/Info.plist")
+              if not (archive.getinfo(framework + "Versions/A/Sentry").external_attr >> 16) & 0o111:
+                  raise SystemExit("Missing executable permission on Sentry")
               for name in ("Rei", "ffmpeg"):
                   entry = archive.getinfo("Rei.app/Contents/MacOS/" + name)
                   with archive.open(entry) as binary:

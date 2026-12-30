@@ -96,17 +96,11 @@ root, out_zip = sys.argv[1], sys.argv[2]
 bundle = os.path.join(root, "Rei.app")
 with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     for dirpath, dirnames, filenames in os.walk(bundle):
+        # os.walk lists directory symlinks but never visits them with followlinks=False.
         dirnames.sort()
+        filenames.extend(name for name in dirnames if os.path.islink(os.path.join(dirpath, name)))
         filenames.sort()
         rel_dir = os.path.relpath(dirpath, root)
-        if os.path.islink(dirpath):
-            target = os.readlink(dirpath)
-            zi = zipfile.ZipInfo(rel_dir)
-            zi.create_system = 3
-            zi.external_attr = (stat.S_IFLNK | 0o777) << 16
-            zf.writestr(zi, target)
-            dirnames[:] = []
-            continue
         dir_stat = os.lstat(dirpath)
         dir_info = zipfile.ZipInfo(rel_dir + "/")
         dir_info.create_system = 3

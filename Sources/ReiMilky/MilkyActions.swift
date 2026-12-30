@@ -23,7 +23,7 @@ extension MilkyProtocolImplementation {
     func getImplInfo() -> ProtocolReply {
         .success([
             "impl_name": "rei",
-            "impl_version": "0.2.0",
+            "impl_version": "0.2.1",
             // Rei simulates the platform rather than driving a real QQ client, so
             // there is no client build to report. `qq_protocol_type` has a closed set
             // of values though, and "macos" is the honest one.

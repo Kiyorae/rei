@@ -103,6 +103,18 @@ jobs:
         if: matrix.task == 'build'
         run: ./script/package-developer.sh .build/xcode/Build/Products/Release/Rei.app .build/developer
 
+      - name: Check extracted framework links
+        if: matrix.task == 'build'
+        shell: bash
+        run: |
+          set -euo pipefail
+          extracted=$(mktemp -d)
+          unzip -q .build/developer/*.zip -d "$extracted"
+          cd "$extracted/Rei.app/Contents/Frameworks/Sentry.framework"
+          [[ -L Versions/Current && -d Versions/Current ]]
+          [[ -L Resources && -f Resources/Info.plist ]]
+          [[ -L Sentry && -x Sentry ]]
+
       - name: Upload developer app
         if: matrix.task == 'build'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
