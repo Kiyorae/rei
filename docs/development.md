@@ -97,9 +97,8 @@ make build
 
 The second command produces an unsigned arm64 Release app at
 `.build/xcode/Build/Products/Release/Rei.app`. Both commands prepare the required media tools and
-use the shared Xcode scheme. Local builds do not require an Apple Developer account. Distribution
-builds use the protected release workflow; see [RELEASING.md](../RELEASING.md) for signing,
-notarization, packaging, and recovery details.
+use the shared Xcode scheme. Local builds do not require an Apple Developer account. See
+[RELEASING.md](../RELEASING.md) for developer ZIP packaging and recovery.
 
 ### Cross-Worktree Compilation Cache
 
@@ -136,15 +135,15 @@ transfer contract rather than merely enabling the sandbox.
 
 ### GitHub Actions caches
 
-The six CI tasks run in parallel across Xcode 26.6 and 27.2. CI and the three unsigned release
-checks share SwiftPM downloads by toolchain and dependency pins. The media cache uses the same
+Linux CI builds the developer ZIP. Release reuses the matching main push artifact.
+Optional macOS tests use separate caches for SwiftPM downloads and media tools.
+The media cache uses the same
 fingerprint as the local build, covering the lockfile, build and verification scripts, Xcode, SDK,
 deployment target, and architecture. Each restored FFmpeg binary passes verification before use.
 
 Xcode build, analysis, and test jobs reuse compiler results from earlier commits for the same task,
 toolchain, cache settings, and package pins. The cross-worktree benchmark creates an empty CAS for
-each run. The adapter tests cache pip downloads and recreate the virtual environment. The signing
-job prepares its own dependencies on a fresh runner.
+each run. The adapter tests cache pip downloads and recreate the virtual environment.
 
 ## Quality Checks
 
@@ -305,16 +304,13 @@ Performance traces cover `workspace.open`, `session.start`, `chat.load`, `messag
 `status`) and closed-enum tags (`protocol`, `transport`, `scene`, `workspace.mode`, `mcp.tool`,
 and `outcome`); arbitrary child spans and free-form tags are dropped. Debug builds sample all of
 them in `development`. Release builds sample 10% in `production`. Sentry derives the release from
-the app bundle version and build number. The [release workflow](../RELEASING.md#repository-configuration)
-uploads the matching dSYM for native crash symbolication when its Sentry token is configured.
+the app bundle version and build number. The developer ZIP workflow does not upload dSYMs.
 
 ## Releases
 
-[GitHub Releases](https://github.com/Kiyorae/rei/releases) provide arm64 ZIP and
-DMG downloads for macOS 26 or later. Published application bundles are signed with Developer ID,
-notarized by Apple, stapled for offline Gatekeeper verification, and accompanied by SHA-256
-checksums and GitHub build provenance. See [RELEASING.md](../RELEASING.md) for the complete trust and
-recovery model.
+[GitHub Releases](https://github.com/Kiyorae/rei/releases) provides an arm64 developer ZIP
+for macOS 26 or later. Compare the ZIP's SHA-256 with the release notes. The app uses ad-hoc
+signatures without Developer ID signing or notarization. See [RELEASING.md](../RELEASING.md).
 
 ### Developer Builds
 

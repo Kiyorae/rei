@@ -142,7 +142,7 @@ WebHook redirects, and private vulnerability reporting.
   release, update `MARKETING_VERSION`, increment `CURRENT_PROJECT_VERSION` in
   [Shared.xcconfig](Configuration/Shared.xcconfig), and update the OneBot and Milky
   version responses together.
-- The [release workflow](.github/workflows/release.yml) checks the tagged commit, builds
-  a fresh arm64 archive, and verifies the app and matching dSYM. Keep signing credentials
-  and `SENTRY_AUTH_TOKEN` in the release environment. Only the public client DSN belongs
-  in the app. See [RELEASING.md](RELEASING.md) for signing, notarization, and recovery.
+- The [release workflow](.github/workflows/release.yml) verifies and publishes the tagged
+  main push's Linux CI developer ZIP. Keep the signed workflow disabled unless explicitly
+  restoring it. Never expose signing or Sentry credentials to developer packaging.
+  See [RELEASING.md](RELEASING.md) for verification and recovery.
